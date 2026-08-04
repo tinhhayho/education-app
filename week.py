@@ -944,10 +944,14 @@ h1 .dim{color:var(--ink-3);font-weight:500}
 .tk .tt{display:flex;gap:11px;align-items:baseline;flex-wrap:wrap}
 .tk .tid{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:800;
  color:var(--ink-3)}
-.tk .tn{font-size:17.5px;font-weight:750;color:var(--ink)}
+.tk .tn{font-size:17.5px;font-weight:750;color:var(--ink);overflow-wrap:anywhere}
 .tk .ag{font-size:14px;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.tk .ln{margin-top:5px;font-size:16.5px;color:var(--ink-2);max-width:100ch}
-.tk .ln .lb{display:inline-block;min-width:5.6em;font-size:13px;font-weight:850;
+/* A hanging indent, not a first-line one. With `min-width` on the label, a value long enough to
+   wrap put its second line back under the label and the column vanished exactly when it was
+   needed most. padding + negative text-indent keeps the column for a value of any length. */
+.tk .ln{margin-top:5px;font-size:16.5px;color:var(--ink-2);max-width:100ch;
+ padding-left:82px;text-indent:-82px;overflow-wrap:anywhere}
+.tk .ln .lb{display:inline-block;width:82px;text-indent:0;font-size:13px;font-weight:850;
  letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);vertical-align:top}
 .tk .ln.did{color:var(--ink)}
 .tk .ln.blk .lb{color:var(--s-blocked)}
@@ -955,7 +959,7 @@ h1 .dim{color:var(--ink-3);font-weight:500}
 .quiet{font-size:15.5px;color:var(--ink-3);padding:10px 0}
 .chgs{list-style:none;margin:0;padding:0}
 .chgs li{padding:8px 0 8px 14px;border-left:5px solid var(--line-2);margin-bottom:7px;
- font-size:16.5px}
+ font-size:16.5px;overflow-wrap:anywhere}
 .chgs li .k{display:inline-block;font-size:12.5px;font-weight:850;letter-spacing:.06em;
  text-transform:uppercase;border:2px solid var(--line-2);color:var(--ink-3);padding:0 6px;
  margin-right:9px;vertical-align:1px}
@@ -994,9 +998,12 @@ h1 .dim{color:var(--ink-3);font-weight:500}
 .tl td.miss{background:repeating-linear-gradient(135deg,var(--red-wash),var(--red-wash)6px,
  var(--paper)6px,var(--paper)12px)}
 .tl thead th.miss{background:var(--ink-3);font-style:italic}
+/* Every wide table gets a box that scrolls. Without one the table simply grows past the page and
+   `overflow-x:hidden` on the body cuts the right of it off with no scrollbar to get it back. */
+.tblwide{overflow-x:auto;max-width:100%}
 .tbl{width:100%;border-collapse:collapse;font-size:16px}
 .tbl th,.tbl td{border-bottom:1px solid var(--line);padding:9px 11px;text-align:left;
- vertical-align:top}
+ vertical-align:top;overflow-wrap:break-word}
 .tbl thead th{background:var(--paper-3);font-size:13px;letter-spacing:.05em;text-transform:
  uppercase;color:var(--ink-2);border-bottom:2px solid var(--line-2)}
 .tbl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:750}
@@ -1008,30 +1015,46 @@ h1 .dim{color:var(--ink-3);font-weight:500}
 .kgrp .kh .n{font-size:14px;font-variant-numeric:tabular-nums;color:var(--ink-3)}
 .kgrp .kw{padding:9px 15px 0;font-size:15.5px;color:var(--ink-3);max-width:110ch}
 .kgrp ul{margin:8px 0 12px;padding:0 15px 0 34px}
-.kgrp li{margin:5px 0;font-size:16px}
+.kgrp li{margin:5px 0;font-size:16px;overflow-wrap:anywhere}
 .qa{border:2px solid var(--line-2);margin:0 0 12px;background:var(--paper)}
 .qa .qh{padding:10px 15px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;
  background:var(--ask-wash);border-bottom:2px solid var(--line)}
 .qa .qh .qid{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;color:var(--ask)}
 .qa .qh .sc{font-size:14px;color:var(--ink-3)}
 .qa .qb{padding:11px 15px}
-.qa .qq{font-size:17px;color:var(--ink)}
-.qa .qan{margin-top:8px;font-size:16.5px;color:var(--s-done)}
+.qa .qq{font-size:17px;color:var(--ink);overflow-wrap:anywhere}
+.qa .qan{margin-top:8px;font-size:16.5px;color:var(--s-done);overflow-wrap:anywhere}
 .qa .qan::before{content:"answered  ";font-size:12.5px;font-weight:850;letter-spacing:.06em;
  text-transform:uppercase;color:var(--ink-3)}
 .qa .qwait{margin-top:8px;font-size:15.5px;color:var(--ask)}
 details.fold{border:2px solid var(--line);background:var(--paper-2);margin:14px 0}
 details.fold>summary{padding:11px 15px;cursor:pointer;font-weight:750;color:var(--ink-2)}
 details.fold>div{padding:0 15px 12px}
+details.wkf{border:2px solid var(--line-2);background:var(--paper);margin:11px 0}
+details.wkf>summary{padding:10px 15px;cursor:pointer;background:var(--paper-3)}
+details.wkf>summary:hover{background:var(--paper-2)}
+details.wkf[open]>summary{border-bottom:2px solid var(--line-2)}
+details.wkf>summary b{font-size:19px;color:var(--ink);font-weight:750;letter-spacing:-.01em;
+ margin-right:13px}
+details.wkf>summary .sp{font-size:14.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+details.wkf>.wkb{padding:12px 15px 6px}
+/* pre-wrap, not pre: a paragraph somebody wrote as one long line was one 10,000px line here, and
+   the block exists to be READ before it is copied. Soft wrapping is not copied, so what lands in
+   the email is still the line that was typed. */
 pre.copy{background:var(--paper-3);border:2px solid var(--line-2);padding:16px;overflow-x:auto;
- font-size:14.5px;line-height:1.5;white-space:pre;color:var(--ink)}
+ font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
 .legend{margin-top:34px;border-top:2px solid var(--line);padding-top:16px;font-size:15.5px;
  color:var(--ink-3)}
 .legend .legrow{margin:7px 0;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
 .legend .lb{min-width:11em;font-weight:800;color:var(--ink-2);font-size:14.5px}
 footer{border-top:3px solid var(--red);margin-top:40px;padding:20px 0 46px;font-size:15px;
  color:var(--ink-3)}
-@media print{.tabs{display:none}.panel{display:block!important}.tblbox{max-height:none}}
+/* A fold is a way of reading, never a way of leaving something out, so a printed copy carries
+   every week whether or not it happened to be open on screen. */
+@media print{.tabs{display:none}.panel{display:block!important}.tblbox{max-height:none}
+ .tblwide{overflow:visible}
+ details>.wkb,details.fold>div{display:block!important}
+ details::details-content{content-visibility:visible!important;display:block!important}}
 """
 
 SCRIPT = """
@@ -1138,7 +1161,7 @@ def render_week(live: list[Week], changes: list[Change], log: dict) -> str:
                 if c.kind in ("finished", "dropped", "new", "status", "moved", "reword",
                               NEXT, BLOCKED):
                     marks.append(f'<div class="ln"><span class="lb">{_h(_kindword(c.kind))}</span>'
-                                 f'{_t(c.text)}</div>')
+                                 f'{_t(_without_lead(c))}</div>')
             body.append(_task_block(w, k, log, "".join(marks)))
         for k in stillk:
             body.append(_task_block(w, k, log))
@@ -1155,6 +1178,19 @@ def render_week(live: list[Week], changes: list[Change], log: dict) -> str:
                'styling, to paste into an email or a chat window.</div></div>'
                f'<pre class="copy">{_h(plain_report(live, changes, log))}</pre>')
     return "".join(out)
+
+
+def _without_lead(c: Change) -> str:
+    """Drop the task's own name off the front of a change sentence.
+
+    In the week tab the name is the heading directly above the line, so leading with it again says
+    it twice, and a long title buries the sentence underneath it. Movement keeps the full name,
+    because there is no heading over it there and the sentence has to say what it is about."""
+    t = c.text
+    if c.where and t.startswith(c.where):
+        t = t[len(c.where):]
+        t = t[2:] if t.startswith(": ") else t.lstrip()
+    return t
 
 
 def _kindword(kind: str) -> str:
@@ -1245,34 +1281,47 @@ def render_board(live: list[Week], log: dict) -> str:
                         f"<td>{_t(t.get(BLOCKED)) or '—'}</td><td class='n'>{_h(eff)}</td></tr>")
         out.append(f'<div class="secthead" style="border-bottom-width:1px"><h2>{_h(w.name(slug))}'
                    f'</h2><div class="note">{_h(effort_total(w, keys))}</div></div>'
-                   f'<table class="tbl"><thead><tr><th>id</th><th>task</th><th>status</th>'
+                   f'<div class="tblwide"><table class="tbl">'
+                   f'<thead><tr><th>id</th><th>task</th><th>status</th>'
                    f'<th>on the board</th><th>still</th><th>blocked by</th><th>effort</th></tr>'
-                   f'</thead><tbody>' + "".join(rows) + "</tbody></table>")
+                   f'</thead><tbody>' + "".join(rows) + "</tbody></table></div>")
     if len(out) == 1:
         out.append('<p class="quiet">Nothing is on the board.</p>')
     return "".join(out)
 
 
+MOVE_ORDER = ["gone", "finished", "dropped", "new", "status", "moved", "reword", "worked",
+              NEXT, BLOCKED, "domain", "q-raised", "q-answered", "q-dropped", "q-reword",
+              "ledger"]
+
+
 def render_movement(live: list[Week], pairs: list) -> str:
     out = ['<div class="secthead"><h2>Movement</h2><div class="note">Week by week, newest first. '
-           'Every line here is a difference between two files — nothing was typed into this '
-           'page.</div></div>']
-    for a, b, chs in reversed(pairs):
-        head = (f'<div class="wk"><div class="wh"><h3>{_h(b.iso)}</h3>'
-                f'<span class="sp">{_h(b.span)} · '
-                + (f"compared with {_h(a.iso)}" if a.tasks or a.asks
-                   else "the first week — everything here is new") + "</span></div>")
-        if not chs:
-            out.append(head + '<p class="quiet">No changes. The two files say the same thing.'
-                              '</p></div>')
-            continue
-        order = ["gone", "finished", "dropped", "new", "status", "moved", "reword", "worked",
-                 NEXT, BLOCKED, "domain", "q-raised", "q-answered", "q-dropped", "q-reword",
-                 "ledger"]
-        chs = sorted(chs, key=lambda c: (order.index(c.kind) if c.kind in order else 99))
-        out.append(head + '<ul class="chgs">' + "".join(
-            f'<li class="k-{_h(c.kind)}"><span class="k">{_h(_kindword(c.kind))}</span>'
-            f'{_t(c.text)}</li>' for c in chs) + "</ul></div>")
+           'Every line here is a difference between two files — nothing was typed into this page. '
+           'The newest week is open; every earlier one is folded, with its week, its dates and how '
+           'many differences it holds on the fold itself. Nothing is left out and no week is '
+           'summarised: a fold is one click, and a year of reports is otherwise one scroll nobody '
+           'finishes.</div></div>']
+    for n, (a, b, chs) in enumerate(reversed(pairs)):
+        cmp_ = (f"compared with {_h(a.iso)}" if a.tasks or a.asks
+                else "the first week — everything here is new")
+        if chs:
+            chs = sorted(chs, key=lambda c: (MOVE_ORDER.index(c.kind)
+                                             if c.kind in MOVE_ORDER else 99))
+            body = ('<ul class="chgs">' + "".join(
+                f'<li class="k-{_h(c.kind)}"><span class="k">{_h(_kindword(c.kind))}</span>'
+                f'{_t(c.text)}</li>' for c in chs) + "</ul>")
+            count = f'{len(chs)} difference{"" if len(chs) == 1 else "s"}'
+        else:
+            body = '<p class="quiet">No changes. The two files say the same thing.</p>'
+            count = "no changes"
+        if n == 0:
+            out.append(f'<div class="wk"><div class="wh"><h3>{_h(b.iso)}</h3>'
+                       f'<span class="sp">{_h(b.span)} · {cmp_}</span></div>{body}</div>')
+        else:
+            out.append(f'<details class="wkf"><summary><b>{_h(b.iso)}</b>'
+                       f'<span class="sp">{_h(b.span)} · {cmp_} · {count}</span></summary>'
+                       f'<div class="wkb">{body}</div></details>')
     if len(pairs) == 0:
         out.append('<p class="quiet">Only one week has been recorded, so there is nothing to '
                    'compare it with yet.</p>')
@@ -1310,12 +1359,13 @@ def render_loose(live: list[Week], file_items: list[str], log: dict) -> str:
                    'Weeks since anything about the task changed — status, the plan, the blocker, '
                    'or a line under <code>did</code>. There is no threshold here on purpose: a '
                    'number the tool invented would be the only thing on this page nobody '
-                   'wrote.</div></div><table class="tbl"><thead><tr><th>weeks</th><th>task</th>'
+                   'wrote.</div></div><div class="tblwide"><table class="tbl">'
+                   '<thead><tr><th>weeks</th><th>task</th>'
                    '<th>status</th><th>domain</th></tr></thead><tbody>'
                    + "".join(f"<tr><td class='n'>{n}</td><td>{_h(w.where(k))}</td>"
                              f"<td>{_st_html(w.tasks[k].status)}</td>"
                              f"<td>{_h(w.name(w.tasks[k].domain))}</td></tr>" for n, k in rows)
-                   + "</tbody></table>")
+                   + "</tbody></table></div>")
     return "".join(out)
 
 
@@ -1526,9 +1576,8 @@ def build_html(who: str, seq: list[Week], pairs: list, file_items: list[str]) ->
 <h1>{_h(who)} <span class="dim">— {_h(newest.iso)}</span></h1>
 <div class="sub">One file per week, kept forever. What you see below is the difference between
 those files, which is the only thing that says what actually moved.</div>{bad}</div>
-<div class="headmeta"><b>{_h(newest.span)}</b><br>{len(live)} week
-{"" if len(live) == 1 else "s"} read<br>rebuilt from <code>{_h(WEEKDIR)}/</code>, never edited by
-hand</div></div>
+<div class="headmeta"><b>{_h(newest.span)}</b><br>{len(live)} week{"" if len(live) == 1 else "s"}
+ read<br>rebuilt from <code>{_h(WEEKDIR)}/</code>, never edited by hand</div></div>
 <div class="tabs" role="tablist">{tab_html}</div></div></header>
 <main class="wrap">{panel_html}{LEGEND}</main>
 <footer><div class="wrap">Generated by <code>week.py</code> from the files in
