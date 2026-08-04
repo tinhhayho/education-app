@@ -246,3 +246,13 @@ one-pass build goes quietly wrong:
 
 If any of the five fails, that failure is not a bug to patch: it is a sign the model filled a gap
 with a guess, and there will be more of them in the parts you did not check.
+
+## Then the look, separately
+
+The prompt above asks for a correct page, and a correct page from one paste is a plain one. Expect
+a dashboard: cards, shadows, four accent colours, an emoji per heading. That is the genre a model
+falls back on, and no amount of "make it nicer" moves it off.
+
+`one-shot-ui-prompt.md` in this folder is a second single paste that fixes only the look, with the
+numbers written out. Run it once the content is right, never before: a design pass over a build
+that still gets its facts wrong just makes the wrong facts handsome.
