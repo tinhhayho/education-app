@@ -242,3 +242,12 @@ word somebody typed, never by a deletion; **no similarity heuristic anywhere nea
 and `did` and `effort` blanked on every carry-forward. A model asked to decide whether two tasks are
 "the same" will reach for text matching on its own, and that silently merges two tasks and hands
 the new one the old one's history.
+
+---
+
+## If you will not paste nineteen times
+
+`one-shot-prompt.md` in this folder is the same specification as a single paste. It trades every
+one of the stops above for speed, so it ends in a list of things the tool must never do and a list
+of cases it must run and report on. Read that report, and run the five checks at the foot of that
+file yourself. They are the only gate that version has.
