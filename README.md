@@ -144,8 +144,12 @@ Six tabs, all computed from the files, nothing typed by hand:
   plain text, to paste into an email or a chat window.
 - **Board** — every live task: status, how many weeks it has been on the board, how many weeks
   since anything about it changed, who is blocking it, and its effort.
-- **Movement** — week by week, newest first, every difference written out as a sentence. Two
-  identical weeks produce *No changes* — never silence.
+- **Movement** — week by week, newest first, every difference written out as a sentence. The newest
+  week is open and every earlier one is folded behind its dates and how many differences it holds,
+  so a year of reports is a page you can scan instead of a scroll nobody finishes. Nothing is
+  summarised away, and printing opens every fold. Two weeks that genuinely say the same thing
+  produce *No changes* — never silence. A repeated `did` is not one of them: writing the same
+  progress line two weeks running claims the work happened twice, and the page says so.
 - **Loose ends** — everything the tool noticed on its own, grouped so the explanation is said once
   per group, plus every live task sorted by how long it has sat still. **There is no threshold** —
   no "three weeks means stalled". The numbers are here and the judgement is yours.
