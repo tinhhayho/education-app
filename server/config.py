@@ -55,6 +55,10 @@ class Config:
     # cloned from: the code is public and replaceable, the weeks are neither, and a `git pull` of
     # a code update into a repository full of somebody's reports is a bad afternoon.
     backup_remote: str = ""
+    # The private key `backup --push` presents to that remote. Empty means "whatever ssh would do
+    # on its own" — an agent, or ~/.ssh/id_*, which is right on a laptop and wrong on a server,
+    # where the process has no agent and no home worth speaking of.
+    backup_ssh_key: str = ""
 
     def __post_init__(self) -> None:
         # frozen dataclasses are written through object.__setattr__; this is the documented idiom.
@@ -187,6 +191,15 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     if backup_remote.startswith("-"):
         _die(f"backup remote must not start with '-'; got {backup_remote!r} ({remote_from}).")
 
+    key_raw, key_from = _pick("WEEKLY_BACKUP_SSH_KEY", backup.get("ssh_key"), "", where)
+    backup_ssh_key = _as_str(key_raw, "backup ssh_key", key_from).strip()
+    if backup_ssh_key:
+        key_path = Path(backup_ssh_key).expanduser()
+        # Checked at startup, where an operator is watching, rather than at 3 a.m. inside a timer.
+        if not key_path.is_file():
+            _die(f"backup ssh_key {backup_ssh_key} is not a file ({key_from}).")
+        backup_ssh_key = str(key_path)
+
     return Config(
         bind=bind,
         port=port,
@@ -197,6 +210,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         max_draft_bytes=max_draft_bytes,
         allowed_hosts=allowed_hosts,
         backup_remote=backup_remote,
+        backup_ssh_key=backup_ssh_key,
     )
 
 

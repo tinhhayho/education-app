@@ -913,9 +913,25 @@ Three things it deliberately will not do:
 - **It never forces.** The history only grows, so an ordinary push always fast-forwards. A rejection
   means the remote holds something this machine does not — two servers pointed at one remote, or
   somebody rewriting it — and a human decides that, not a timer at three in the morning.
-- **It holds no credential.** The URL is configuration; the key belongs to the environment the
-  process runs in. An SSH deploy key with write access, readable only by the service user, is the
-  usual answer — see the comments in `deploy/weekly-backup.service`.
+- **It holds no credential.** The URL and the path to a key are configuration; the key itself is a
+  file on disk that only the service user can read. Name it with `[backup] ssh_key`:
+
+  ```toml
+  [backup]
+  remote  = "git@github.com:you/weekly-report-data.git"
+  ssh_key = "/var/lib/weekly-report/.ssh/backup_key"
+  ```
+
+  **Set that rather than exporting `GIT_SSH_COMMAND`.** A variable belongs to the shell that
+  exported it, so you would test a push at a terminal, watch it work, and then find the dashboard
+  button and the nightly timer failing — they are other processes and had never heard of it. The
+  config line is read by all three. It is handed to git per invocation and never written into the
+  repository's own config, so changing it changes the next push with nothing stale left behind.
+
+  `setup.sh` writes both lines for you. It will generate the key, or take one you made yourself
+  with `--ssh-key PATH` — which is the quieter choice on a machine running endpoint-security
+  software, where a process that generates a credential and then immediately uses it to reach a
+  host on the internet is a shape those agents are built to notice.
 
 A failed push exits **2** while the local pair of files is still written and still named on stdout.
 Those are two facts and the command keeps them apart: a push that failed must not read as a backup

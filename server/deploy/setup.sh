@@ -55,6 +55,7 @@ Options (anything not given is asked for, or defaulted):
   --tz ZONE            IANA timezone for week boundaries (default: this machine's)
   --base-url URL       the address colleagues type (default: http://<this host's IP>:<port>)
   --backup-remote URL  git remote for backups; use "none" to skip being asked
+  --ssh-key PATH       an existing private key to push with, instead of generating one here
   --no-input           never prompt; use flags and defaults only
   -h, --help           this text
 EOF
@@ -64,6 +65,7 @@ EOF
 # --- what was asked for -----------------------------------------------------------------------
 
 ADMIN="" DATA_DIR="" CONFIG="" BIND="0.0.0.0" PORT=8383 TZ_NAME="" BASE_URL="" BACKUP_REMOTE=""
+SSH_KEY=""
 INTERACTIVE=1
 
 while [ $# -gt 0 ]; do
@@ -76,6 +78,7 @@ while [ $# -gt 0 ]; do
         --tz)            TZ_NAME="${2:?--tz needs an IANA name}"; shift 2 ;;
         --base-url)      BASE_URL="${2:?--base-url needs a URL}"; shift 2 ;;
         --backup-remote) BACKUP_REMOTE="${2:?--backup-remote needs a URL or 'none'}"; shift 2 ;;
+        --ssh-key)       SSH_KEY="${2:?--ssh-key needs a path}"; shift 2 ;;
         --no-input)      INTERACTIVE=0; shift ;;
         -h|--help)       usage ;;
         *)               die "unknown option $1 — try --help" ;;
@@ -189,34 +192,60 @@ EOF
 fi
 [ -z "$BACKUP_REMOTE" ] && BACKUP_REMOTE="none"
 
-KEY="$DATA_DIR/.ssh/backup_key"
+KEY=""
 if [ "$BACKUP_REMOTE" != "none" ]; then
     case "$BACKUP_REMOTE" in
         -*) die "a backup remote must not start with '-'; git would read it as an option" ;;
     esac
-    # An SSH remote needs a key this service user can read without a passphrase, because a timer
-    # cannot type one. It is generated here, kept out of the repository, and only the PUBLIC half
-    # is ever shown.
+    # An SSH remote needs a key the SERVICE USER can read without a passphrase, because neither a
+    # nightly timer nor a web request can type one.
     if [ "${BACKUP_REMOTE#git@}" != "$BACKUP_REMOTE" ] || [ "${BACKUP_REMOTE#ssh://}" != "$BACKUP_REMOTE" ]; then
-        if [ ! -f "$KEY" ]; then
-            mkdir -p "$DATA_DIR/.ssh"; chmod 700 "$DATA_DIR/.ssh"
-            ssh-keygen -q -t ed25519 -N "" -C "weekly-report backup on $(hostname)" -f "$KEY" \
-                || die "ssh-keygen failed"
-            chmod 600 "$KEY"
+        if [ -n "$SSH_KEY" ]; then
+            # One an administrator made themselves. That is the quieter option on a machine
+            # running an endpoint-security agent: a process that generates a credential and then
+            # immediately uses it to reach a host on the internet is a shape those agents are
+            # built to notice, and there is no reason this script has to be the thing doing it.
+            KEY="$(cd "$(dirname "$SSH_KEY")" 2>/dev/null && pwd)/$(basename "$SSH_KEY")"
+            [ -f "$KEY" ] || die "--ssh-key $SSH_KEY is not a file"
+            [ -r "$KEY" ] || die "--ssh-key $KEY is not readable by $(id -un)"
+            MODE="$(stat -c '%a' "$KEY" 2>/dev/null || echo 600)"
+            case "$MODE" in
+                600|400) ;;
+                *) echo "WARNING: $KEY is mode $MODE. ssh refuses a key others can read — chmod 600 it." ;;
+            esac
+            echo "using the key at $KEY"
+        else
+            KEY="$DATA_DIR/.ssh/backup_key"
+            if [ ! -f "$KEY" ]; then
+                if [ "$INTERACTIVE" -eq 1 ] \
+                   && ! yes_no "Generate a deploy key here? (n = supply your own with --ssh-key)" "y"; then
+                    die "no key: re-run with --ssh-key PATH, or --backup-remote none to skip backups for now"
+                fi
+                mkdir -p "$DATA_DIR/.ssh"; chmod 700 "$DATA_DIR/.ssh"
+                ssh-keygen -q -t ed25519 -N "" -C "weekly-report backup on $(hostname)" -f "$KEY" \
+                    || die "ssh-keygen failed"
+                chmod 600 "$KEY"
+            fi
         fi
+
         echo
         echo "Add this as a DEPLOY KEY WITH WRITE ACCESS on $BACKUP_REMOTE:"
         echo
-        cat "$KEY.pub"
+        cat "$KEY.pub" 2>/dev/null \
+            || echo "  (no $KEY.pub beside it — add the public half of the key you named)"
         echo
         [ "$INTERACTIVE" -eq 1 ] && ask "Press Enter once you have added it" "" >/dev/null
+        # For the reachability test below ONLY. What the server and the timer use is the `ssh_key`
+        # line written into the config: a variable exported here belongs to this shell and to
+        # nothing that runs afterwards, which is exactly how a push that worked at setup fails
+        # from the dashboard button.
         export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
     fi
 
     if git ls-remote "$BACKUP_REMOTE" >/dev/null 2>&1; then
         echo "reached $BACKUP_REMOTE"
     else
-        echo "WARNING: could not reach $BACKUP_REMOTE with the key above."
+        echo "WARNING: could not reach $BACKUP_REMOTE with that key."
         echo "         Setup continues and the remote is written into the config; fix the access"
         echo "         and press Back up now on the dashboard to try it."
     fi
@@ -243,6 +272,11 @@ write_config() {
             echo
             echo "[backup]"
             echo "remote = \"$BACKUP_REMOTE\""
+            # The key path goes in the CONFIG, not in an environment variable, so that every door
+            # uses it: the dashboard button, the nightly timer and the command line all read this
+            # file. A variable exported in one shell is the version of this that fails from the
+            # other two.
+            [ -n "$KEY" ] && echo "ssh_key = \"$KEY\""
         fi
     } > "$CONFIG"
     chmod 600 "$CONFIG" 2>/dev/null || true

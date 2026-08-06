@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from server import audit, auth, db, errors, gitstore, services, weekfs
+from server import audit, auth, config, db, errors, gitstore, services, weekfs
 
 from .conftest import (REPO_ROOT, REPO_WEEKS, TIMEZONE, WHO, clean_env, other_client,
                        repo_week_files, signed_in)
@@ -650,3 +650,67 @@ def test_a_backup_remote_that_looks_like_an_option_is_refused_at_startup(filled:
     proc = run(filled, "backup", env_extra={"WEEKLY_BACKUP_REMOTE": "--upload-pack=/bin/sh"})
     line = one_line_failure(proc)
     assert "must not start with '-'" in line
+
+
+# --- the key the push presents ------------------------------------------------------------------
+
+
+def test_the_configured_key_reaches_the_git_command_itself(filled: Path, scratch: Path, monkeypatch):
+    """`[backup] ssh_key` has to arrive as a `-c core.sshCommand` on the push, and this asserts the
+    wiring end to end because the failure it prevents is invisible.
+
+    An environment variable is the version of this that breaks. An operator exports
+    `GIT_SSH_COMMAND` in the shell where they tested the push, it works, and then the SERVER —
+    which is where the dashboard button runs, and the timer — has never heard of it. The push that
+    worked at a terminal fails from the button, with an error about permissions that points at
+    the key rather than at the missing setting.
+    """
+    seen: list[list[str]] = []
+    real = gitstore._git
+
+    def spy(data_dir, *args, **kwargs):
+        seen.append([str(a) for a in args])
+        return real(data_dir, *args, **kwargs)
+
+    monkeypatch.setattr(gitstore, "_git", spy)
+    remote = bare_remote(scratch)
+    gitstore.push(filled, str(remote), ssh_key="/keys/deploy_ed25519")
+
+    ((pushed,),) = [[a for a in seen if "push" in a]]
+    assert pushed[0] == "-c"
+    assert pushed[1] == "ssh -i /keys/deploy_ed25519 -o IdentitiesOnly=yes".join(
+        ["core.sshCommand=", ""]
+    )
+    assert "push" in pushed
+
+
+def test_no_key_configured_means_no_ssh_option_at_all(filled: Path, scratch: Path, monkeypatch):
+    """The default has to stay "whatever ssh would do on its own", or a laptop with an agent
+    stops working the day this feature was added."""
+    seen: list[list[str]] = []
+    real = gitstore._git
+    monkeypatch.setattr(
+        gitstore, "_git",
+        lambda d, *a, **k: (seen.append([str(x) for x in a]), real(d, *a, **k))[1],
+    )
+    gitstore.push(filled, str(bare_remote(scratch)))
+
+    ((pushed,),) = [[a for a in seen if "push" in a]]
+    assert "-c" not in pushed
+    assert not any("sshCommand" in part for part in pushed)
+
+
+def test_the_key_is_never_written_into_the_repositorys_own_config(filled: Path, scratch: Path):
+    """Passed per invocation, not persisted. Changing the key in the server's config has to change
+    the next push, with nothing stale left in `.git/config` to disagree with it."""
+    gitstore.push(filled, str(bare_remote(scratch)), ssh_key="/keys/deploy_ed25519")
+    assert "sshCommand" not in (filled / ".git" / "config").read_text(encoding="utf-8")
+
+
+def test_a_configured_key_that_is_not_there_stops_the_server_at_startup(scratch: Path, monkeypatch):
+    """At startup, where an operator is watching — not at three in the morning inside a timer."""
+    monkeypatch.setenv("WEEKLY_DATA_DIR", str(scratch / "d"))
+    monkeypatch.setenv("WEEKLY_BACKUP_SSH_KEY", str(scratch / "no-such-key"))
+    with pytest.raises(SystemExit) as exc:
+        config.load_config(None)
+    assert exc.value.code == 2

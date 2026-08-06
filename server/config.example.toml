@@ -106,3 +106,20 @@ max_draft_bytes = 262144
 # The credential is the environment's, never this file's: an SSH deploy key with write access, in
 # the service user's `~/.ssh`. Nothing secret is stored here or in the repository.
 # remote = "git@github.com:you/weekly-report-data.git"
+
+# WEEKLY_BACKUP_SSH_KEY — the private key `backup --push` presents to that remote.
+# Empty means "whatever ssh would do on its own", which is right on a laptop with an agent and
+# wrong on a server, where the service user has no agent and no home worth speaking of.
+#
+# Set this rather than exporting GIT_SSH_COMMAND. A variable belongs to the shell that exported
+# it: you would test a push at a terminal, watch it work, and then find that the dashboard button
+# and the nightly timer — which are other processes — had never heard of it. This line is read by
+# all three. It is passed to git per invocation and never written into the repository's config, so
+# changing it here changes the next push with nothing stale left behind.
+#
+# Keep the key mode 600 and owned by the user the server runs as; ssh refuses one others can read.
+# `setup.sh` writes this line for you, and takes --ssh-key if you would rather make the key
+# yourself — which is the quieter choice on a machine running endpoint-security software, where a
+# process that generates a credential and immediately uses it to reach the internet is a shape
+# those agents are built to notice.
+# ssh_key = "/var/lib/weekly-report/.ssh/backup_key"

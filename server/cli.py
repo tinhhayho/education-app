@@ -430,7 +430,8 @@ def cmd_backup(args: argparse.Namespace, cfg: Config) -> int:
         )
     try:
         sent = services.push_backup(
-            conn, cfg.data_dir, cfg.backup_remote, "cli", audit.VIA_CLI
+            conn, cfg.data_dir, cfg.backup_remote, "cli", audit.VIA_CLI,
+            ssh_key=cfg.backup_ssh_key,
         )
     except gitstore.GitError as exc:
         # Exit 2, so a timer goes red. An off-machine backup that silently did not happen is the

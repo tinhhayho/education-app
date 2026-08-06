@@ -1983,6 +1983,7 @@ def push_backup(
     remote: str,
     actor: Any,
     via: str,
+    ssh_key: str = "",
 ) -> dict[str, Any]:
     """Mirror the record to `remote` and write it down. The off-machine half of a backup.
 
@@ -2002,7 +2003,7 @@ def push_backup(
     The audit row records that a push happened and where to. It does not record a credential,
     because this never has one: the key belongs to the environment the process runs in.
     """
-    result = gitstore.push(Path(data_dir), remote)
+    result = gitstore.push(Path(data_dir), remote, ssh_key=ssh_key)
     audit.record(
         conn, actor, via, audit.BACKUP_PUSH, subject=result["remote"],
         detail={"branch": result["branch"], "git_head": result["head"]},
@@ -2059,7 +2060,8 @@ def backup(ctx: Ctx, principal: Principal) -> dict[str, Any]:
     if ctx.cfg.backup_remote:
         try:
             sent = push_backup(
-                ctx.conn, ctx.data_dir, ctx.cfg.backup_remote, principal, principal.via
+                ctx.conn, ctx.data_dir, ctx.cfg.backup_remote, principal, principal.via,
+                ssh_key=ctx.cfg.backup_ssh_key,
             )
             made["pushed"] = sent
         except gitstore.GitError as exc:

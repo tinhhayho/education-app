@@ -184,7 +184,17 @@ def head(data_dir: str | Path) -> str | None:
     return proc.stdout.strip() or None
 
 
-def push(data_dir: str | Path, remote: str) -> dict[str, str]:
+def ssh_command(key_path: str) -> str:
+    """What git should run instead of plain `ssh`, for a given private key.
+
+    `IdentitiesOnly=yes` because ssh otherwise offers every key an agent is holding before the one
+    it was told to use, and a server pushing a backup should present exactly one identity — the
+    deploy key for this repository and nothing else that happens to be lying around.
+    """
+    return f"ssh -i {key_path} -o IdentitiesOnly=yes"
+
+
+def push(data_dir: str | Path, remote: str, ssh_key: str = "") -> dict[str, str]:
     """Send this data directory's history to `remote`. One way, fast-forward only.
 
     This is the off-machine half of a backup, and it works because the data directory has been a
@@ -222,9 +232,18 @@ def push(data_dir: str | Path, remote: str) -> dict[str, str]:
     if not branch or branch == "HEAD":
         raise GitError(["git", "push"], 1, "this repository has no branch checked out")
 
+    # The key travels as a per-invocation `-c`, not as an environment variable and not written
+    # into the repository's config. An environment variable is the version of this that breaks:
+    # the operator exports it in the shell where they tested the push, and then the SERVER — which
+    # is where the dashboard button runs, and the timer — has never heard of it, so the button
+    # fails on a machine where the command line worked. One setting, read from the config by every
+    # door. Nothing is mutated in `.git/config` either, so changing the key in the config changes
+    # the next push with nothing stale left behind to disagree with it.
+    opts = ["-c", f"core.sshCommand={ssh_command(ssh_key)}"] if ssh_key else []
+
     # `--` is not accepted by `git push`, so the guard against a URL that looks like an option is
     # the check above and the one in config.py, at startup, where somebody is watching.
-    proc = _git(data_dir, "push", remote, f"{branch}:{branch}", check=False)
+    proc = _git(data_dir, *opts, "push", remote, f"{branch}:{branch}", check=False)
     if proc.returncode != 0:
         raise GitError(
             ["git", "push", remote, branch], proc.returncode,
