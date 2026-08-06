@@ -25,13 +25,15 @@ trigger, on purpose.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import re
 
 import pytest
 
 from server import audit, auth, clock, gitstore, services, weekfs
 
-from .conftest import WEDNESDAY_W32, WHO, principal_of, run_weekpy, shown
+from .conftest import BROWSER, WEDNESDAY_W32, WHO, flat, principal_of, run_weekpy, shown
 
 W28, W29, W30, W31, W32 = "2026-W28", "2026-W29", "2026-W30", "2026-W31", "2026-W32"
 
@@ -584,3 +586,54 @@ def test_every_fact_the_page_draws_is_a_key_the_api_hands_out(boss_api, ctx, bos
     assert set(body["board"][0]) == {
         "who", "display_name", "filed", "last_change", "gaps", "never_filed"
     }
+
+
+# --- the backup button ------------------------------------------------------------------------------
+#
+# A backup is the one piece of operations a team without a sysadmin still has to do, and telling
+# them to open a terminal is how it stops being done. The button runs what the timer runs.
+
+
+def test_the_dashboard_offers_a_backup_and_says_there_has_never_been_one(boss_web):
+    page = shown(boss_web.get("/dashboard"))
+    assert 'action="/admin/backup"' in page
+    assert "Back up now" in page
+    assert "No backup has been taken on this server yet." in page
+
+
+def test_pressing_it_writes_both_files_and_says_what_they_are(boss_web, data_dir: Path):
+    page = shown(boss_web.post("/admin/backup", data={"csrf": boss_web.wr_csrf}))
+    assert "Backed up." in page
+
+    written = sorted(p.name for p in (data_dir / "backups").iterdir())
+    assert len(written) == 2
+    for name in written:
+        assert name in page, f"{name} was written but not named on the page"
+
+
+def test_the_page_afterwards_remembers_when_it_last_happened(boss_web):
+    """Read on a FRESH page load, not out of the response to the button. Those are two different
+    facts — "this is what your button just did" and "this is when it last happened" — and the
+    second one is the one a manager needs on a Monday when they did not press anything."""
+    boss_web.post("/admin/backup", data={"csrf": boss_web.wr_csrf})
+    page = flat(shown(boss_web.get("/dashboard")))
+
+    assert "No backup has been taken" not in page
+    assert "Last backup" in page
+    assert "by boss (web)" in page
+
+
+def test_with_no_remote_configured_it_says_the_copy_is_on_this_machine(boss_web, cfg):
+    """A person pressing a button labelled Back up must not be left thinking a copy left the
+    machine when it did not."""
+    assert cfg.backup_remote == "", "this test is about the unconfigured case"
+    page = flat(shown(boss_web.post("/admin/backup", data={"csrf": boss_web.wr_csrf})))
+    assert "on the same disk as the data directory" in page
+    assert "[backup] remote" in page
+
+
+def test_a_reporter_has_no_backup_button_and_cannot_press_one(web, conn):
+    """Not disabled — absent, like every other manager action."""
+    assert 'action="/admin/backup"' not in web.get("/me").text
+    refused = web.post("/admin/backup", data={"csrf": web.wr_csrf}, headers=BROWSER)
+    assert refused.status_code == 403

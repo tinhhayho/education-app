@@ -18,6 +18,24 @@ dependencies and no server. Nothing here is required to use it.
 
 ## Install
 
+**The short way**, on a machine that has just cloned this repository:
+
+```sh
+server/deploy/setup.sh
+```
+
+It builds the virtual environment, asks for the handful of things it cannot know — data directory,
+timezone, the address colleagues will type — writes the config file, offers to set up
+[backups to a git repository of your own](#getting-the-backup-off-this-machine) (making a deploy
+key and testing the remote), and creates the first manager account, printing its password once.
+That account makes every other account, in the browser. Run it again any time; it never overwrites
+a config without asking and does nothing to an instance that already has accounts. `--help` lists
+the flags, and `--no-input` makes it non-interactive for a provisioning script.
+
+For Docker instead, see [Or run it in Docker](#or-run-it-in-docker).
+
+The rest of this section is what `setup.sh` does, for doing it by hand.
+
 Python 3.14, and [uv](https://docs.astral.sh/uv/) for the venv — this machine has no working
 `python3 -m venv` and no system `pip`, so `uv venv --seed` (which brings its own pip) is the way
 in. Run these from the repository root:
@@ -793,6 +811,19 @@ wrote backups/weekly-20260806T031500Z.bundle (48213 bytes) and backups/db-202608
 locking and cannot see half a commit; the SQLite backup runs over a connection of its own and is
 WAL-safe by construction. Nothing in `backups/` is in the git history (it is in the data directory's
 `.gitignore`), and nothing there is ever deleted by this server — pruning old backups is yours.
+
+### The button on the dashboard
+
+A backup is the one piece of operations a team without a sysadmin still has to do, and telling
+somebody to open a terminal is how it stops being done. So **Back up now** is on the manager's
+dashboard, it runs the same function the timer runs, and it pushes as well when a remote is
+configured. The page says which two files were written, how big they are, the commit they are at,
+and whether the copy left the machine — and on an ordinary load it says when a backup last
+happened and who took it, which is the question somebody actually has on a Monday.
+
+If the push fails the page still reports the local pair as written, because those are two facts
+and confusing them is how an off-machine backup quietly stops happening. `POST /api/admin/backup`
+is the same operation for a script.
 
 ### Getting the backup off this machine
 

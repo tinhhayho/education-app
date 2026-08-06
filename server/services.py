@@ -2034,14 +2034,66 @@ def _copy_database(data_dir: Path, out: Path) -> None:
 
 
 def backup(ctx: Ctx, principal: Principal) -> dict[str, Any]:
-    """A manager takes a backup from the API — the same operation the nightly timer runs.
+    """A manager takes a backup — the same operation the nightly timer runs, from a button.
 
     Manager-gated here rather than only at the door, like everything else in this file: the answer
     names every file in the data directory's history, and a copy of the database has every account
     in it.
+
+    **It pushes too, when a remote is configured**, because otherwise a person pressing a button
+    labelled Back up would get a copy on the same disk as the thing it is a backup of and no hint
+    that the off-machine half did not happen. With no remote configured it does exactly what it
+    always did.
+
+    The push failing does NOT fail this call, and that is the difference between here and the CLI.
+    At a terminal the exit code is the whole answer, so a timer must go red. Here there is a page
+    to say it on: the local backup is a fact that happened and is reported as one, and the push is
+    a second fact reported beside it in `push_error`. Raising would tell a manager their backup
+    failed when half of it succeeded, and the half that succeeded is the one on this machine.
     """
     _must_be_manager(principal)
-    return take_backup(ctx.conn, ctx.data_dir, principal, principal.via)
+    made = take_backup(ctx.conn, ctx.data_dir, principal, principal.via)
+    made["remote"] = ctx.cfg.backup_remote
+    made["pushed"] = None
+    made["push_error"] = ""
+    if ctx.cfg.backup_remote:
+        try:
+            sent = push_backup(
+                ctx.conn, ctx.data_dir, ctx.cfg.backup_remote, principal, principal.via
+            )
+            made["pushed"] = sent
+        except gitstore.GitError as exc:
+            made["push_error"] = str(exc)
+    return made
+
+
+def last_backup(ctx: Ctx, principal: Principal) -> dict[str, Any] | None:
+    """The most recent backup this server took, out of the audit table, or None if there is none.
+
+    For the dashboard, so that "when did this last happen" is on the page rather than in a log
+    somebody would have to know to read. The audit table is the source because it is the one that
+    records the operation; `backups/` is a directory an operator may prune.
+    """
+    _must_be_manager(principal)
+    row = ctx.conn.execute(
+        "SELECT at, actor_name, via, subject, detail FROM audit WHERE action = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (audit.BACKUP,),
+    ).fetchone()
+    if row is None:
+        return None
+    out = {"at": str(row["at"]), "actor": str(row["actor_name"]), "via": str(row["via"])}
+    try:
+        out |= json.loads(str(row["detail"]) or "{}")
+    except ValueError:
+        pass
+    pushed = ctx.conn.execute(
+        "SELECT at, subject FROM audit WHERE action = ? ORDER BY id DESC LIMIT 1",
+        (audit.BACKUP_PUSH,),
+    ).fetchone()
+    out["pushed_at"] = str(pushed["at"]) if pushed else ""
+    out["pushed_to"] = str(pushed["subject"]) if pushed else ""
+    return out
 
 
 # --- the log of what happened ------------------------------------------------------------------------

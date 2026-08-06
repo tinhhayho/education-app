@@ -118,6 +118,58 @@
   in law 7 accountable, so it is asked for — and an empty one is allowed, because refusing a
   manager over a text field would only teach them to type a full stop.</p>
 
+  <h2>Backups</h2>
+  <p>Two files into <code>backups/</code> — a git bundle of the whole history, and a copy of the
+  database — and, when a remote is configured, the record pushed to it as well. The server keeps
+  serving while it runs; nobody has to be signed out. This is the same operation the nightly timer
+  runs, from the same function.</p>
+
+  {% if backup %}
+    {#
+      What THIS request just did. Separate from "last backup" below, because a page that showed
+      yesterday's timer where a manager expected their own button would be telling them something
+      that is true and not an answer to what they asked.
+    #}
+    <div class="note">
+      <p><b>Backed up.</b> <code>{{ backup.dir }}/{{ backup.bundle }}</code>
+      ({{ backup.bundle_bytes }} bytes) and <code>{{ backup.dir }}/{{ backup.db }}</code>
+      ({{ backup.db_bytes }} bytes), at commit <span class="mono">{{ backup.git_head }}</span>.</p>
+      {% if backup.pushed %}
+        <p>Pushed <span class="mono">{{ backup.pushed.branch }}</span> to
+        <code>{{ backup.pushed.remote }}</code>. That copy is off this machine.</p>
+      {% elif backup.push_error %}
+        {# The local half happened. Both facts, kept apart. #}
+        <p class="bad">The two files above were written. The push did <b>not</b> happen:
+        {{ backup.push_error }}</p>
+      {% elif not backup_remote %}
+        <p class="quiet">Both files are in <code>backups/</code>, which is on the same disk as the
+        data directory. To get a copy off this machine, set <code>[backup] remote</code> to a
+        private git repository of your own — <code>server/README.md</code> has the steps.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <form class="row" method="post" action="/admin/backup">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn go" type="submit">Back up now</button>
+    {% if backup_remote %}
+      <span class="quiet">and push to <code>{{ backup_remote }}</code></span>
+    {% else %}
+      <span class="quiet">to <code>backups/</code> on this machine — no remote is configured</span>
+    {% endif %}
+  </form>
+
+  {% if last_backup %}
+    <p class="quiet">Last backup <span class="mono">{{ last_backup.at }}</span>, by
+    {{ last_backup.actor }} ({{ last_backup.via }}){% if last_backup.git_head %}, at commit
+    <span class="mono">{{ last_backup.git_head }}</span>{% endif %}.
+    {% if last_backup.pushed_at %}Last push <span class="mono">{{ last_backup.pushed_at }}</span>
+    to <code>{{ last_backup.pushed_to }}</code>.{% elif backup_remote %}Nothing has been pushed to
+    the configured remote yet.{% endif %}</p>
+  {% else %}
+    <p class="quiet">No backup has been taken on this server yet.</p>
+  {% endif %}
+
   <h2>Deactivated accounts</h2>
   <p>Not the same fact as a missing report, and never counted with one. A deactivated account
   cannot sign in; the weeks it filed are still in <code>weeks/</code>, still on the page, still in

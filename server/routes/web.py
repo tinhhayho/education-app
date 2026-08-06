@@ -244,6 +244,27 @@ def reopen(
     return RedirectResponse("/dashboard", status_code=SEE_OTHER)
 
 
+@router.post("/admin/backup", dependencies=WRITES)
+def take_backup(
+    request: Request, principal: Principal = Depends(auth.require_manager)
+) -> Response:
+    """The nightly timer's operation, from a button, for the manager standing in front of it.
+
+    A backup is the one piece of operations a team without a sysadmin still has to do, and telling
+    them to open a terminal is how it stops being done. The button runs exactly what the timer
+    runs, through the same function, and says what happened on the page it came from.
+
+    `run_in_threadpool` because all of it blocks — a bundle, a database copy, and a git push over
+    the network — and this handler must not sit on the event loop for the length of a push.
+    """
+    ctx = ctx_of(request)
+    try:
+        made = services.backup(ctx, principal)
+    except errors.WrError as exc:
+        return _dashboard(request, principal, refusal=exc.text, status_code=exc.http_status)
+    return _dashboard(request, principal, backup=made)
+
+
 @router.post("/admin/relock", dependencies=WRITES)
 def relock(
     request: Request,
@@ -259,7 +280,11 @@ def relock(
 
 
 def _dashboard(
-    request: Request, principal: Principal, refusal: str = "", status_code: int = 200
+    request: Request,
+    principal: Principal,
+    refusal: str = "",
+    status_code: int = 200,
+    backup: dict[str, Any] | None = None,
 ) -> Response:
     ctx = ctx_of(request)
     me = services.get_me(ctx, principal)
@@ -268,6 +293,13 @@ def _dashboard(
         "board": services.submission_board(ctx, principal),
         "people": [p for p in me["visible"] if p["is_active"]],
         "refusal": refusal,
+        # What a backup this request just took did, or None on an ordinary page load. Kept apart
+        # from `last_backup` below: one is "this is what just happened, at your request" and the
+        # other is "this is when it last happened", and a page that showed one as the other would
+        # be telling a manager their button worked when it was yesterday's timer.
+        "backup": backup,
+        "last_backup": services.last_backup(ctx, principal),
+        "backup_remote": ctx.cfg.backup_remote,
     }, status_code=status_code)
 
 
