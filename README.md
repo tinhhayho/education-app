@@ -217,3 +217,7 @@ python3 week.py --dump weeks/nora-2026-W31.md
 
 Prints every domain, every task, every field, and everything it could not make sense of. It decides
 nothing and writes nothing.
+
+## License
+
+MIT — see `LICENSE`. Copy `week.py` anywhere; that is what it is for.
