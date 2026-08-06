@@ -1,0 +1,40 @@
+# weekly-report backup: a git bundle of the history and a copy of the database, into backups/.
+#
+# ADJUST THE PATHS BELOW before installing, to match weekly-report.service. If your data directory
+# is somewhere else, change it in the config file AND in ReadWritePaths= below, or this unit will
+# run and be unable to write a single file — ProtectSystem=strict makes everything else read-only.
+#
+# It is a oneshot with no [Install] section on purpose: weekly-backup.timer is what starts it, and
+# a unit enabled on its own here would run once at boot and never again.
+#
+# Install:
+#   sudo cp weekly-backup.service weekly-backup.timer /etc/systemd/system/
+#   sudo systemd-analyze verify /etc/systemd/system/weekly-backup.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl start weekly-backup.service      # run it once by hand FIRST
+#   journalctl -u weekly-backup.service -n 5        # the one line it printed
+#   sudo systemctl enable --now weekly-backup.timer
+#   systemctl list-timers weekly-backup.timer
+#
+# THE SERVER KEEPS RUNNING WHILE THIS RUNS, and that is the whole design of the command: it takes
+# no flock on the data directory. `git bundle` reads through git's own locking, and SQLite's online
+# backup is WAL-safe over a connection of its own. Never add a stop/start around this unit — a
+# backup that needs the server down is a backup somebody eventually skips.
+
+[Unit]
+Description=weekly-report backup
+Documentation=file:/opt/weekly-report/server/README.md
+
+[Service]
+Type=oneshot
+User=weekly
+Group=weekly
+
+WorkingDirectory=/opt/weekly-report
+ExecStart=/opt/weekly-report/server/.venv/bin/python -m server.cli backup --config /etc/weekly-report.toml
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/weekly-report
+PrivateTmp=true

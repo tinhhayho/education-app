@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{#
+  Toolbar, then the report at full height. The frame's document is week.py's own page — its tabs,
+  its folding, its timeline, its stylesheet — and this page contributes nothing to the inside of it.
+#}
+{% block title %}{{ title }} — weekly report{% endblock %}
+{% block bodyclass %}shell{% endblock %}
+{% block content %}
+{% include "_toolbar.html" %}
+<iframe class="frame" src="/report/{{ who }}" title="{{ title }} — weekly report"></iframe>
+{% endblock %}

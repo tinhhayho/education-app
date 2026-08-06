@@ -1,0 +1,35 @@
+{#
+  The manager's toolbar. Six pages, the way back to their own week, and the way out.
+
+  A manager is a person who files reports too — `/me` is on here for that reason and not as a
+  courtesy — but these six pages are about other people's files, so they are their own bar rather
+  than more buttons on the reporter's one. `here` is the page being drawn, so the current one is
+  marked and nobody has to work out where they are from the address bar.
+
+  Dashboard, Aggregate and Search are next to each other because they are three ways of reading the
+  same folder: one person at a time, one week across everybody, and one line wherever it was
+  written.
+#}
+<header class="bar">
+  <div class="bar-who">
+    <a class="mark" href="/dashboard" title="The team">weekly</a>
+    <b>{{ me.name }}</b>
+    <span class="tag">manager</span>
+  </div>
+  <nav class="bar-acts">
+    <a class="btn{% if here == 'dashboard' %} on{% endif %}" href="/dashboard">Dashboard</a>
+    <a class="btn{% if here == 'aggregate' %} on{% endif %}" href="/aggregate">Aggregate</a>
+    <a class="btn{% if here == 'search' %} on{% endif %}" href="/search">Search</a>
+    <a class="btn{% if here == 'users' %} on{% endif %}" href="/admin/users">Users</a>
+    <a class="btn{% if here == 'grants' %} on{% endif %}" href="/admin/grants">Grants</a>
+    <a class="btn{% if here == 'audit' %} on{% endif %}" href="/audit">Audit</a>
+    <a class="btn" href="/me">My report</a>
+    <a class="btn" href="/manual">Manual</a>
+    <form class="inline" method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Sign out</button>
+    </form>
+  </nav>
+</header>
+
+{% if refusal %}<p class="bad wrap-bad" role="alert">{{ refusal }}</p>{% endif %}

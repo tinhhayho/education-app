@@ -1,0 +1,225 @@
+--- initialize ---
+protocolVersion: 2025-06-18
+serverInfo: weekly-report <version>
+instructions: One engineer's weekly report, in week.py's format. Call whoami() first: it names
+you, the week you are in, and what this surface will and will not do. You write ONE report — the
+report of the person whose token you hold — and saving is filing: there is no submit step and
+the week locks by itself when it ends. Read wr://laws before the first write; the first law is
+that `did` and `effort` describe ONE week and are never carried forward.
+
+--- resources/read wr://manual ---
+mimeType: text/markdown
+manual: 22 lines
+first: > This is the template. `get_form_manual()` returns it filled in for you — your name, this week, and the next free task id, which is a fact about your weeks and not a constant.
+last: See the whole history: {invoke} {who}
+
+--- prompts/get friday ---
+role: user
+friday: 17 lines
+first: # "It is Friday, help me write this week."
+last:    what is saved is filed, and it locks on Monday.
+
+--- tools/call whoami ---
+who: "nora"
+display_name: "Tinh"
+role: "reporter"
+current_iso: "2026-W33"
+week_span: "2026-08-10 .. 2026-08-16"
+locks_at: "2026-08-17T00:00:00+07:00"
+timezone: "Asia/Ho_Chi_Minh"
+have_weeks: true
+can_read: ["nora"]
+capabilities: 18 lines, first: You write ONE report: the report of the person whose token you are holding. There is no tool here
+
+--- tools/call start_week ---
+created: true
+who: "nora"
+iso: "2026-W33"
+filename: "nora-2026-W33.md"
+carry: "carry-forward from 2026-W32"
+tool_output: "wrote weeks/nora-2026-W33.md — carrying 3 tasks forward from 2026-W32, with every `did` and `effort` blank"
+state: "open"
+revision: "<revision>"
+
+--- the form week.py wrote ---
+<<<
+> weekly report — YOUR work at the end of ONE week. This file IS the record of that week.
+> Do not edit it once the week is over. Next week is a NEW file:
+>     python3 week.py --new-week nora
+> 
+> 1. `## name` starts a domain. `### [T7] title` starts a task inside it.
+> 2. Give every task an id in square brackets and NEVER reuse it. The id is the only thing
+>    that makes a task the same task next week, so a retitled task keeps its history.
+> 3. status is one of: next wip review blocked done dropped. Blank means nobody said.
+> 4. `did` is what happened THIS week. Blank means nothing was written down. A dash `-` means
+>    you deliberately did not touch it. Those are two different answers and both are read.
+> 5. `effort` is days and it is OPTIONAL. Blank shows as TBD and is counted in no total.
+>    Write `-` if this task is not tracked that way. Nothing is ever estimated for you.
+> 6. `blocked` names who or what is stopping it. Marked blocked with nothing named is reported.
+> 7. A task is finished by writing `status: done`. Deleting it instead records that it left
+>    the board with no outcome recorded, which is a different and worse fact.
+> 8. `## questions` at the end holds a question that belongs to no single task, or to
+>    several. `about` names them separated by `+`; a dash `-` means it belongs to none.
+> 9. The next free id is T6.
+> 
+> See the whole history: python3 week.py nora
+
+# nora — 2026-W33 (2026-08-10 .. 2026-08-16)
+
+## lsio-driver
+
+### [T5] I2C: move the PMIC bus off the shared segment
+- status: wip
+- did:
+- next: write it up for the design review on the 14th
+- blocked:
+- effort:
+- link:
+
+## zephyr-port
+
+### [T3] bring up the console UART on the dev board
+- status: blocked
+- did:
+- next: wire the pinmux once the board revision is confirmed
+- blocked: the package team has not confirmed which pads the UART lands on
+- effort:
+- link:
+
+## ci
+
+### review the vendor BSP patch set, v2
+- status: next
+- did:
+- next: read it before the design review
+- blocked:
+- effort:
+- link:
+
+## questions
+
+### [Q2] which of these is the design review on the 14th actually about?
+- about: -
+- answer:
+>>>
+
+--- tools/call write_draft ---
+who: "nora"
+iso: "2026-W33"
+filename: "nora-2026-W33.md"
+revision: "<revision>"
+bytes: 2217
+state: "open"
+unchanged: false
+commit: "<commit>"
+error: ""
+findings: [{"kind": "noid", "heading": "Tasks with no id", "text": "`review the vendor BSP patch set, v2` under `ci` (line 46)"}]
+warnings: ["did of [T3] changed from blank to \"-\" in this save. Blank means nobody said; \"-\" means deliberately not touched. Only the person doing the work chooses — confirm they did."]
+
+--- the file as it now stands ---
+<<<
+> weekly report — YOUR work at the end of ONE week. This file IS the record of that week.
+> Do not edit it once the week is over. Next week is a NEW file:
+>     python3 week.py --new-week nora
+> 
+> 1. `## name` starts a domain. `### [T7] title` starts a task inside it.
+> 2. Give every task an id in square brackets and NEVER reuse it. The id is the only thing
+>    that makes a task the same task next week, so a retitled task keeps its history.
+> 3. status is one of: next wip review blocked done dropped. Blank means nobody said.
+> 4. `did` is what happened THIS week. Blank means nothing was written down. A dash `-` means
+>    you deliberately did not touch it. Those are two different answers and both are read.
+> 5. `effort` is days and it is OPTIONAL. Blank shows as TBD and is counted in no total.
+>    Write `-` if this task is not tracked that way. Nothing is ever estimated for you.
+> 6. `blocked` names who or what is stopping it. Marked blocked with nothing named is reported.
+> 7. A task is finished by writing `status: done`. Deleting it instead records that it left
+>    the board with no outcome recorded, which is a different and worse fact.
+> 8. `## questions` at the end holds a question that belongs to no single task, or to
+>    several. `about` names them separated by `+`; a dash `-` means it belongs to none.
+> 9. The next free id is T6.
+> 
+> See the whole history: python3 week.py nora
+
+# nora — 2026-W33 (2026-08-10 .. 2026-08-16)
+
+## lsio-driver
+
+### [T5] I2C: move the PMIC bus off the shared segment
+- status: wip
+- did: drew the new bus layout with the PMIC on its own segment; the NTC stays where it is
+- next: take it to the design review on the 14th
+- blocked:
+- effort:
+- link:
+
+## zephyr-port
+
+### [T3] bring up the console UART on the dev board
+- status: blocked
+- did: -
+- next: wire the pinmux once the board revision is confirmed
+- blocked: the package team has not confirmed which pads the UART lands on
+- effort:
+- link:
+
+## ci
+
+### review the vendor BSP patch set, v2
+- status: next
+- did:
+- next: read it before the design review
+- blocked:
+- effort:
+- link:
+
+## questions
+
+### [Q2] which of these is the design review on the 14th actually about?
+- about: -
+- answer:
+>>>
+
+--- tools/call validate_draft ---
+who: "nora"
+iso: "2026-W33"
+filename: "nora-2026-W33.md"
+checked: "saved file"
+counts_by_kind: {"noid": 1}
+note: "week.py's own findings, verbatim; nothing was written."
+findings: [{"kind": "noid", "heading": "Tasks with no id", "text": "`review the vendor BSP patch set, v2` under `ci` (line 46)"}]
+
+--- tools/call preview ---
+who: "nora"
+iso: "2026-W33"
+summary_line: "5 weeks (2026-W28 -> 2026-W33), 3 tasks on the board, 0 finished this week, 3 loose ends"
+html_url: "http://<server>/report/nora"
+filename: "nora-2026-W33.md"
+revision: "<revision>"
+
+--- plain_text — what goes in the email ---
+<<<
+weekly report — 2026-W33 (2026-08-10 .. 2026-08-16)
+
+lsio-driver
+  WIP     [T5] I2C: move the PMIC bus off the shared segment
+          drew the new bus layout with the PMIC on its own segment; the NTC stays where it is
+
+zephyr-port
+  BLOCKED [T3] bring up the console UART on the dev board
+          (deliberately not touched this week)
+          blocked 5 weeks: the package team has not confirmed which pads the UART lands on
+
+ci
+  no change: review the vendor BSP patch set, v2
+
+open questions
+  [Q2] which of these is the design review on the 14th actually about?  (open 2 weeks)
+>>>
+
+--- tools/call get_report ---
+who: "nora"
+weeks: 5
+board: 3
+finished: 0
+loose: 3
+summary_line: "5 weeks (2026-W28 -> 2026-W33), 3 tasks on the board, 0 finished this week, 3 loose ends"
+html_url: "http://<server>/report/nora"

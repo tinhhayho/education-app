@@ -1,0 +1,22 @@
+# Runs weekly-backup.service once a day. Install both files together; the .service is what does
+# the work and carries the paths to adjust.
+#
+#   sudo systemctl enable --now weekly-backup.timer
+#   systemctl list-timers weekly-backup.timer
+
+[Unit]
+Description=Daily weekly-report backup
+Documentation=file:/opt/weekly-report/server/README.md
+
+[Timer]
+# Midnight, local time, every day — with a spread so it never lands on the same second as
+# everything else on the box.
+OnCalendar=daily
+RandomizedDelaySec=10m
+
+# Catch up after downtime: a machine that was off at the appointed hour still gets its backup on
+# the next boot, rather than silently skipping a day.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

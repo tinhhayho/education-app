@@ -192,6 +192,23 @@ run, so never edit it and never commit a hand-edit of it.
 `AGENTS.md` is the operating manual for whichever AI drives this folder: the same laws, the exact
 commands, and the playbook for Friday afternoon.
 
+## Running it for a team
+
+`week.py` stays what it is: one file, one folder, no install. The server under `server/` puts the
+same format in front of a whole team — accounts, view permissions a manager grants, Sunday locking
+with an audited manager reopen, a hosted page per person, one aggregate page of everybody by
+domain, a literal search across the weeks you are allowed to read, and an MCP server so an AI agent
+can file your report for you. Its data directory is a git repo, so every accepted write is a commit
+and the history is the audit trail — and one command puts that history and the database in
+`backups/`, as a bundle you can `git clone` back, without stopping the server.
+
+It keeps the same rules, for the same reason a history amplifies a lie. It never invents a metric.
+It never merges two domains because their names look alike. It never closes a task. It never edits
+a past week — a reopen is the week's owner writing their own file again, logged, and nobody else
+can write it.
+
+`server/README.md` has the install and the operations.
+
 ## Looking inside a file
 
 ```

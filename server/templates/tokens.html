@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{#
+  API tokens: the credential an assistant or a script uses. A token IS this person — anything it
+  can do, they can do — which is why nobody but the owner can mint one and why a secret appears
+  exactly once, here, in the response to the request that made it.
+#}
+{% block title %}API tokens — weekly report{% endblock %}
+{% block content %}
+{% include "_toolbar.html" %}
+
+<main class="wrap prose">
+  <h1>API tokens</h1>
+  <p class="lede">A token signs in as you, from a script, an assistant or a terminal:
+  <code>Authorization: Bearer wr_…</code>. It can read what you can read and write your own weeks,
+  and nothing else. A browser session is the other door and they are checked separately.</p>
+
+  {% if secret %}
+    <section class="secret">
+      <h2>Copy it now — it is not stored</h2>
+      <p>This is the only time this server will ever show it. What is kept is a SHA-256 of it,
+      which is enough to check a token and not enough to reproduce one. If it is lost, revoke it
+      below and make another.</p>
+      <pre class="manual" id="secret">{{ secret }}</pre>
+    </section>
+  {% endif %}
+
+  <form class="row" method="post" action="/me/tokens">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="name">Name</label>
+    <input id="name" name="name" placeholder="laptop, the assistant, the backup script"
+           spellcheck="false" size="34">
+    <button class="btn go" type="submit">Create a token</button>
+  </form>
+
+  {% if tokens %}
+    <table class="grid">
+      <thead><tr><th>name</th><th>created</th><th>last used</th><th>state</th><th></th></tr></thead>
+      <tbody>
+        {% for token in tokens %}
+        <tr{% if token.revoked_at %} class="off"{% endif %}>
+          <td>{{ token.name or "(no name)" }}</td>
+          <td class="mono">{{ token.created_at }}</td>
+          <td class="mono">{{ token.last_used_at or "never" }}</td>
+          <td>{% if token.revoked_at %}revoked {{ token.revoked_at }}{% else %}live{% endif %}</td>
+          <td>
+            {% if not token.revoked_at %}
+              <form class="inline" method="post" action="/me/tokens/{{ token.id }}/revoke">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="btn" type="submit">Revoke</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="quiet">A revoked token stays in this list. It was part of what happened to this
+    account, and the audit rows about it have to keep pointing at something.</p>
+  {% else %}
+    <p class="quiet">No tokens yet.</p>
+  {% endif %}
+</main>
+{% endblock %}

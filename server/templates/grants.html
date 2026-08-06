@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{#
+  Who may read whom. A grant is one direction and one pair: it says nothing about reading in
+  general, and being allowed to read somebody is not being read by them.
+
+  A grant is only ever a right to READ. There is no grant anywhere in this system that lets one
+  person write another's file — law 4 — and a manager cannot give one, because there is nothing to
+  give.
+
+  Revoked grants stay in the table and are shown, folded, below the live ones. Giving and taking
+  away are two facts with two names and two dates on them, and a page that hid the second half
+  would leave the audit rows about it pointing at nothing.
+#}
+{% block title %}grants — weekly report{% endblock %}
+{% block content %}
+{% include "_adminbar.html" %}
+
+{% set live = grants | rejectattr("revoked_at") | list %}
+{% set gone = grants | selectattr("revoked_at") | list %}
+
+<main class="wrap">
+  <h1>Grants</h1>
+  <p class="lede">Colleagues read each other's weeks because somebody decided they should, and the
+  decision is a row with a name and a date on it. Your own report is always yours, and a manager
+  reads everybody — neither of those is a grant and neither is in this table.</p>
+
+  {% if live %}
+    <table class="grid">
+      <thead><tr><th>viewer</th><th>may read</th><th>granted by</th><th>granted at</th><th></th></tr></thead>
+      <tbody>
+        {% for row in live %}
+        <tr>
+          <td>{{ row.viewer_name or row.viewer }} <span class="quiet mono">{{ row.viewer }}</span></td>
+          <td>{{ row.subject_name or row.subject }} <span class="quiet mono">{{ row.subject }}</span></td>
+          <td>{{ row.granted_by }}</td>
+          <td class="mono nowrap">{{ row.granted_at }}</td>
+          <td>
+            <form class="inline" method="post" action="/admin/grants/revoke">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="viewer" value="{{ row.viewer }}">
+              <input type="hidden" name="subject" value="{{ row.subject }}">
+              <button class="btn" type="submit">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="quiet">No grants. Everybody reads their own weeks and nobody else's.</p>
+  {% endif %}
+
+  <h2>Give one</h2>
+  <form class="row" method="post" action="/admin/grants">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="viewer">Let</label>
+    <select id="viewer" name="viewer">
+      {% for person in people %}
+      <option value="{{ person.username }}">{{ person.display_name or person.username }}</option>
+      {% endfor %}
+    </select>
+    <label for="subject">read</label>
+    <select id="subject" name="subject">
+      {% for person in people %}
+      <option value="{{ person.username }}">{{ person.display_name or person.username }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn go" type="submit">Grant</button>
+  </form>
+  <p class="quiet">One direction. To let two people read each other, give two grants — that way
+  each of them is a decision somebody made, and either can be taken back on its own.</p>
+
+  {% if gone %}
+    <details class="history">
+      <summary>{{ gone|length }} revoked grant{{ "" if gone|length == 1 else "s" }}</summary>
+      <table class="grid">
+        <thead><tr><th>viewer</th><th>could read</th><th>granted by</th><th>granted at</th><th>revoked by</th><th>revoked at</th></tr></thead>
+        <tbody>
+          {% for row in gone %}
+          <tr class="off">
+            <td class="mono">{{ row.viewer }}</td>
+            <td class="mono">{{ row.subject }}</td>
+            <td>{{ row.granted_by }}</td>
+            <td class="mono nowrap">{{ row.granted_at }}</td>
+            <td>{{ row.revoked_by }}</td>
+            <td class="mono nowrap">{{ row.revoked_at }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% endif %}
+</main>
+{% endblock %}

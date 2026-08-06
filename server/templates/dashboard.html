@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{#
+  The team, as facts about files.
+
+  Everything on this page is something that IS or is NOT — a file exists, a week is missing, an
+  account is deactivated, a reopen is open, a file belongs to nobody. There is no "late", no
+  "behind", no threshold and no colour that means somebody is in trouble. week.py does not judge a
+  week and this page does not judge a person: a manager reading it is being told what is in the
+  folder, and what to do about it is theirs.
+
+  Two facts are deliberately never mixed. A person who has not filed this week is not a person with
+  no weeks at all, so `never_filed` is said separately; and a deactivated account is not a missing
+  report, so it is a list of its own with a count of the weeks that are still on record.
+#}
+{% block title %}the team — weekly report{% endblock %}
+{% block content %}
+{% include "_adminbar.html" %}
+
+<main class="wrap">
+  <h1>The team</h1>
+  <p class="lede">Who has a file for {{ board.current_iso }}, when each record last moved, and what
+  week.py says about the weeks in between. Facts about files, and nothing else: there is no
+  threshold here and no verdict about anybody.</p>
+
+  <table class="grid board">
+    <thead>
+      <tr>
+        <th>person</th>
+        <th>{{ board.current_iso }} filed</th>
+        <th>last change</th>
+        <th>gaps</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in board.board %}
+      <tr>
+        <td>
+          <a href="/u/{{ row.who }}">{{ row.display_name or row.who }}</a>
+          <span class="quiet mono">{{ row.who }}</span>
+          {% if row.never_filed %}<span class="tag">no weeks on record</span>{% endif %}
+        </td>
+        <td class="{% if row.filed %}yes{% else %}no{% endif %}">{{ "yes" if row.filed else "no" }}</td>
+        <td class="mono nowrap">{{ row.last_change or "never" }}</td>
+        <td>
+          {% if row.gaps %}
+            <details>
+              <summary>{{ row.gaps|length }} missing week{{ "" if row.gaps|length == 1 else "s" }}</summary>
+              <ul class="sentences">
+                {% for sentence in row.gaps %}<li>{{ sentence }}</li>{% endfor %}
+              </ul>
+            </details>
+          {% else %}
+            none
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="quiet">No active accounts.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="quiet">“no” means there is no file for {{ board.current_iso }} yet — the week is still
+  open until Sunday. “never” in the last column means nothing in the audit trail and nothing in the
+  git history says when that person's record last changed.</p>
+
+  <h2>Reopened weeks</h2>
+  <p>A reopen is the one sanctioned exception to “a past week is a record” (law 7). It lets the
+  week's <b>owner</b> write it again; it does not let anybody else write it, and it stays open
+  until somebody relocks it.</p>
+
+  {% if board.open_reopens %}
+    <table class="grid">
+      <thead><tr><th>week</th><th>whose</th><th>note</th><th>opened by</th><th>opened at</th><th></th></tr></thead>
+      <tbody>
+        {% for row in board.open_reopens %}
+        <tr>
+          <td class="mono">{{ row.iso }}</td>
+          <td>{{ row.who }}</td>
+          <td>{{ row.note or "" }}</td>
+          <td>{{ row.opened_by }}</td>
+          <td class="mono nowrap">{{ row.opened_at }}</td>
+          <td>
+            <form class="inline" method="post" action="/admin/relock">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="username" value="{{ row.who }}">
+              <input type="hidden" name="iso" value="{{ row.iso }}">
+              <button class="btn" type="submit">Relock</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="quiet">Nothing is open. Every past week is a record.</p>
+  {% endif %}
+
+  <form class="row" method="post" action="/admin/reopen">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="username">Reopen</label>
+    <select id="username" name="username">
+      {% for person in people %}
+      <option value="{{ person.username }}">{{ person.display_name or person.username }}</option>
+      {% endfor %}
+    </select>
+    <label for="iso">week</label>
+    <input id="iso" name="iso" size="9" placeholder="2026-W30" spellcheck="false" required>
+    <label for="note">note</label>
+    <input id="note" name="note" size="40" placeholder="why this week is being opened">
+    <button class="btn go" type="submit">Reopen</button>
+  </form>
+  <p class="quiet">The note is stored on the reopen and in the audit row. It is what makes a hole
+  in law 7 accountable, so it is asked for — and an empty one is allowed, because refusing a
+  manager over a text field would only teach them to type a full stop.</p>
+
+  <h2>Deactivated accounts</h2>
+  <p>Not the same fact as a missing report, and never counted with one. A deactivated account
+  cannot sign in; the weeks it filed are still in <code>weeks/</code>, still on the page, still in
+  the history. Nothing here is ever removed.</p>
+  {% if board.deactivated %}
+    <table class="grid">
+      <thead><tr><th>person</th><th>weeks on record</th><th></th></tr></thead>
+      <tbody>
+        {% for row in board.deactivated %}
+        <tr class="off">
+          <td>{{ row.display_name or row.who }} <span class="quiet mono">{{ row.who }}</span></td>
+          <td class="mono">{{ row.weeks_on_record }}</td>
+          <td><a class="btn" href="/u/{{ row.who }}">Read their report</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="quiet">Every account is active.</p>
+  {% endif %}
+
+  <h2>Files nobody can account for</h2>
+  <p>Two different things, and this server repairs neither. A file whose name belongs to no account
+  has no owner, so nothing knows whose week it is; a file week.py cannot read is reported in
+  week.py's own words, on the owner's page and here. Both are for a human to decide about —
+  nothing in <code>weeks/</code> is renamed, moved or deleted to tidy this list.</p>
+  {% if board.strays %}
+    <table class="grid">
+      <thead><tr><th>file</th><th>what it is</th><th>what was said</th></tr></thead>
+      <tbody>
+        {% for stray in board.strays %}
+        <tr>
+          <td class="mono">{{ stray.file }}</td>
+          <td>{{ stray.kind }}</td>
+          <td>{{ stray.note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="quiet">Every file in <code>weeks/</code> belongs to an account and can be read.</p>
+  {% endif %}
+</main>
+{% endblock %}

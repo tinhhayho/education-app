@@ -1,0 +1,5 @@
+# Development and test dependencies. Includes the runtime set.
+#   uv pip install --python server/.venv/bin/python -r server/requirements-dev.txt
+-r requirements.txt
+pytest==9.1.1
+httpx==0.28.1

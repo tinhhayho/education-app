@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{#
+  The manual, and the three tables it refers to. Everything in the <pre> is week.py's own text,
+  formatted for THIS person's next form — the invocation, the name, the question section and the
+  next free id. Nothing here is a paraphrase of it.
+
+  The status table is built from `mod.STATUSES`, so the set on this page cannot drift from the set
+  the tool reads. The two answer tables below it are the ones in README.md, worded the same.
+#}
+{% block title %}the form — weekly report{% endblock %}
+{% block content %}
+{% include "_toolbar.html" %}
+
+<main class="wrap prose">
+  <h1>The form</h1>
+  <p class="lede">This is the manual week.py prints at the top of your next form, for
+  {{ manual.who }} and {{ manual.iso }}. It is in the file itself as well — the lines starting
+  with <code>&gt;</code> are the manual and are never data.</p>
+
+  <pre class="manual">{{ manual.text }}</pre>
+
+  <h2>The status vocabulary</h2>
+  <p>Six words, and the set is closed. Blank means <b>nobody said</b> and is reported as that. A
+  word outside the set is carried through exactly as typed and reported — it is never bent onto the
+  nearest match.</p>
+  <table class="grid">
+    <thead><tr><th>status</th><th>on the page</th><th>means</th></tr></thead>
+    <tbody>
+      {% for word, short, long in manual.statuses %}
+      <tr>
+        <td><code>{{ word }}</code></td>
+        <td>{{ short }}</td>
+        <td>{{ long }}{% if word in manual.closed %} <b>Closes the task.</b>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p>Only {% for word in manual.closed %}<code>{{ word }}</code>{% if not loop.last %} and {% endif %}{% endfor %}
+  close a task. Everything
+  else — including a blank status and a word this tool does not know — stays on the board. A task
+  that simply stops appearing is reported as having left with no outcome recorded, which is a
+  different and worse fact than being finished.</p>
+
+  <h2><code>{{ manual.did }}</code> has three answers</h2>
+  <table class="grid">
+    <thead><tr><th><code>{{ manual.did }}</code></th><th>means</th></tr></thead>
+    <tbody>
+      <tr><td>blank</td><td><b>nothing was written down</b> — reported, for any task claiming to be
+        in progress, in review or blocked</td></tr>
+      <tr><td><code>{{ manual.dash }}</code></td><td>you <b>deliberately did not touch it</b> this
+        week. A real answer, and a different one</td></tr>
+      <tr><td>prose</td><td>this is what happened</td></tr>
+    </tbody>
+  </table>
+  <p>Blank and <code>{{ manual.dash }}</code> never merge. Silence is the one thing a report cannot
+  be allowed to mean.</p>
+
+  <h2><code>{{ manual.effort }}</code> is optional and never invented</h2>
+  <table class="grid">
+    <thead><tr><th><code>{{ manual.effort }}</code></th><th>means</th></tr></thead>
+    <tbody>
+      <tr><td>blank</td><td>nobody wrote it down → the page shows <b>TBD</b> and counts it in no
+        total</td></tr>
+      <tr><td><code>{{ manual.dash }}</code></td><td>this task is not tracked that way</td></tr>
+      <tr><td><code>2</code>, <code>0.5</code>, <code>1-2</code></td><td>days, with an optional
+        note: <code>1.5 (two sessions)</code></td></tr>
+    </tbody>
+  </table>
+  <p>Every domain total prints how many of its cells are still TBD beside the number. Nothing is
+  ever estimated from prose, from a status, or from how many days there are in a week.</p>
+
+  <h2>At a terminal</h2>
+  <p>The same tool, with no server in the way. Your <a href="/me/history.zip">history download</a>
+  contains your files and this copy of <code>week.py</code>, and it runs on its own:</p>
+  <pre class="manual">{{ manual.invoke }} --new-week {{ manual.who }}
+{{ manual.invoke }} {{ manual.who }}
+{{ manual.invoke }} --dump weeks/{{ manual.who }}-{{ manual.iso }}.md</pre>
+</main>
+{% endblock %}

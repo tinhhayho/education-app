@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{#
+  The manager's bar, and the cached body of the aggregate page inside it.
+
+  The split is not decoration. `sections` comes out of `cache/aggregate/{week}-{manifest}.html`,
+  which is keyed by the WEEK and the state of `weeks/` and by nothing about the person reading —
+  while the bar carries their name and their session's CSRF token. Baking those into a shared cache
+  would hand the first manager's token to the second one and refuse their sign-out. So the body is
+  cached, the bar is drawn here, and neither knows anything about the other.
+
+  `|safe` because `sections` is our own template's output, already escaped on the way out of
+  `services.aggregate_html`. Nothing from a request reaches it.
+#}
+{% block title %}the team by domain — weekly report{% endblock %}
+{% block content %}
+{% include "_adminbar.html" %}
+{{ sections|safe }}
+{% endblock %}

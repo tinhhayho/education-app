@@ -1,0 +1,218 @@
+{#
+  The team's week, grouped by the domain heading exactly as it was typed.
+
+  This is the CACHED half of /aggregate: everything on it is a function of `weeks/` and the week
+  being read, and nothing on it belongs to the person reading. The manager's toolbar is drawn
+  around it per request (aggregate.html), because a bar carries a name and a session's CSRF token
+  and neither of those may sit in a cache shared by two managers.
+
+  Two headings that differ only in case or spacing are TWO groups here and stay two groups. The
+  block at the top names them and says who wrote each; merging them would be this page deciding
+  that two people meant the same thing, which is exactly the guess week.py refuses to make.
+
+  There is no total, no score, no percentage and no verdict anywhere below. Effort is optional and
+  typed by a human (law 6): a blank one is TBD and is added to nothing.
+#}
+<main class="wrap">
+  <h1>{{ m.target }} — the team by domain</h1>
+  <p class="lede">Every task filed for {{ m.target }}, under the domain heading its owner typed.
+  Facts from the files and nothing else: no totals across people, no scores, and no judgement about
+  anybody's week.</p>
+
+  <form class="row" method="get" action="/aggregate">
+    <label for="week">Week</label>
+    <select id="week" name="week">
+      {% if m.target not in m.available_isos %}
+      <option value="{{ m.target }}" selected>{{ m.target }} — no files</option>
+      {% endif %}
+      {% for iso in m.available_isos|reverse %}
+      <option value="{{ iso }}"{% if iso == m.target %} selected{% endif %}>{{ iso }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn go" type="submit">Show</button>
+  </form>
+
+  {% if m.near_duplicates %}
+  <section class="note" id="near-duplicates">
+    <h2>Headings that are nearly the same</h2>
+    <ul class="sentences">
+      {% for sentence in m.near_duplicates %}<li>{{ sentence }}</li>{% endfor %}
+    </ul>
+    <p class="quiet">Nothing was merged. Whether two spellings are one domain is a question about
+    the work, and the people who typed them are the only ones who can answer it.</p>
+  </section>
+  {% endif %}
+
+  {% for group in m.domains %}
+  <section class="dom">
+    <h2>{{ group.domain }}</h2>
+    {% for row in group.people %}
+    <div class="who">
+      <b>{{ row.display_name or row.who }}</b>
+      <span class="quiet mono">{{ row.who }}</span>
+      {% if not row.is_active %}<span class="tag">deactivated</span>{% endif %}
+      <span class="quiet mono">{{ row.title }}</span>
+      <span class="quiet">{% if row.compared_with %}compared with {{ row.compared_with }}{% else %}their first week on record{% endif %}</span>
+    </div>
+
+    {% if row.tasks %}
+    <table class="grid tasks">
+      <thead>
+        <tr><th>task</th><th>status</th><th>did</th><th>blocked</th><th>effort</th></tr>
+      </thead>
+      <tbody>
+        {% for task in row.tasks %}
+        <tr>
+          <td>
+            <span class="mono">{% if task.id_or_none %}[{{ task.id_or_none }}]{% else %}[no id]{% endif %}</span>
+            {{ task.title }}
+          </td>
+          <td>{{ task.status_said }}</td>
+          <td>
+            {% if task.did_kind == "prose" %}{{ task.did_text }}
+            {% elif task.did_kind == "dash" %}<span class="quiet">deliberately not touched this week</span>
+            {% else %}<span class="quiet">nothing written down for this week</span>{% endif %}
+          </td>
+          <td>{% if task.blocked_text %}{{ task.blocked_text }}{% else %}<span class="quiet">—</span>{% endif %}</td>
+          <td class="nowrap">{% if task.effort_verbatim %}{{ task.effort_verbatim }}{% else %}<span class="tbd">TBD</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if row.moved %}
+    <details open>
+      <summary>What changed here since {% if row.compared_with %}{{ row.compared_with }}{% else %}nothing{% endif %}</summary>
+      <ul class="sentences">
+        {% for sentence in row.moved %}<li>{{ sentence }}</li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+
+    {% if row.questions %}
+    <ul class="sentences asks">
+      {% for q in row.questions %}
+      <li><span class="mono">{{ q.id_or_text }}</span> {{ q.text }}
+        {% if q.open %}<span class="tag">open</span>{% else %}— {{ q.answer }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% endfor %}
+  </section>
+  {% else %}
+  <p class="quiet">Nothing was filed for {{ m.target }} that could be read, so there is no domain
+  on this page. That is not the same as a week in which nothing happened.</p>
+  {% endfor %}
+
+  {% set noted = m.people|selectattr("has_notes")|list %}
+  {% if noted %}
+  <h2>What these files say that belongs to no one domain</h2>
+  {% for row in noted %}
+  <div class="who">
+    <b>{{ row.display_name or row.who }}</b>
+    <span class="quiet mono">{{ row.who }}</span>
+    <span class="quiet mono">{{ row.title }}</span>
+  </div>
+  {% if row.whole_report_questions %}
+  <p class="quiet">About the whole report — <code>about: -</code>, which is somebody saying it
+  belongs to no one domain.</p>
+  <ul class="sentences">
+    {% for q in row.whole_report_questions %}
+    <li><span class="mono">{{ q.id_or_text }}</span> {{ q.text }}
+      {% if q.open %}<span class="tag">open</span>{% else %}— {{ q.answer }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if row.unscoped_questions %}
+  <p class="quiet">Nobody said what these are about. A blank <code>about</code> is not the same
+  answer as <code>-</code> and is never read as one.</p>
+  <ul class="sentences">
+    {% for q in row.unscoped_questions %}
+    <li><span class="mono">{{ q.id_or_text }}</span> {{ q.text }}
+      {% if q.open %}<span class="tag">open</span>{% else %}— {{ q.answer }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if row.unplaced_questions %}
+  <p class="quiet">These name something that is not a domain or a task id on that form, so there
+  was nowhere to file them.</p>
+  <ul class="sentences">
+    {% for q in row.unplaced_questions %}
+    <li><span class="mono">{{ q.id_or_text }}</span> {{ q.text }}
+      <span class="quiet">— about: {{ q.raw_about }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if row.ledger_changes or row.ledger_findings or row.file_facts %}
+  <ul class="sentences">
+    {% for sentence in row.ledger_changes %}<li>{{ sentence }}</li>{% endfor %}
+    {% for sentence in row.ledger_findings %}<li>{{ sentence }}</li>{% endfor %}
+    {% for sentence in row.file_facts %}<li>{{ sentence }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% endfor %}
+  {% endif %}
+
+  <h2>Who has no file for {{ m.target }}</h2>
+  {% if m.not_filed_active %}
+  <ul class="sentences">
+    {% for row in m.not_filed_active %}
+    <li>{{ row.display_name or row.who }} <span class="quiet mono">{{ row.who }}</span>
+      {% if row.never_filed %}<span class="tag">no weeks on record</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="quiet">There is no file for {{ m.target }} under these names. That is what it says and
+  all it says: the week may still be open, and nothing here is late.</p>
+  {% else %}
+  <p class="quiet">Every active account has a file for {{ m.target }}.</p>
+  {% endif %}
+
+  {% if m.not_filed_deactivated %}
+  <h2>Deactivated accounts with no file for {{ m.target }}</h2>
+  <p>A different fact from the list above, and never counted with it. A deactivated account cannot
+  sign in; the weeks it did file are still in <code>weeks/</code> and still on this page.</p>
+  <ul class="sentences">
+    {% for row in m.not_filed_deactivated %}
+    <li>{{ row.display_name or row.who }} <span class="quiet mono">{{ row.who }}</span>
+      {% if row.never_filed %}<span class="tag">no weeks on record</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if m.unreadable %}
+  <h2>Files week.py could not read</h2>
+  <p>Not a missing week and not an empty one — a file that is there and cannot be read. The
+  sentence is week.py's own, and it names the two ways out. Nothing in <code>weeks/</code> is
+  renamed, moved or repaired to make this list shorter.</p>
+  <table class="grid">
+    <thead><tr><th>person</th><th>file</th><th>what week.py said</th></tr></thead>
+    <tbody>
+      {% for row in m.unreadable %}
+      <tr{% if not row.is_active %} class="off"{% endif %}>
+        <td>{{ row.display_name or row.who }} <span class="quiet mono">{{ row.who }}</span></td>
+        <td class="mono">{{ row.filename }}</td>
+        <td>{{ row.error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h2>What this page is counted from</h2>
+  <ul class="facts">
+    <li>week <b>{{ m.footer.target }}</b></li>
+    <li>filed <b>{{ m.footer.filed|length }}</b></li>
+    <li>no file, active <b>{{ m.footer.not_filed_active|length }}</b></li>
+    <li>no file, deactivated <b>{{ m.footer.not_filed_deactivated|length }}</b></li>
+    <li>unreadable files <b>{{ m.footer.unreadable }}</b></li>
+    <li>people with two files for this week <b>{{ m.footer.dup_iso }}</b></li>
+    <li>near-duplicate headings <b>{{ m.footer.near_dup }}</b></li>
+    <li>files no account owns <b>{{ m.footer.stray_files }}</b></li>
+    <li>weeks on record <b>{{ m.footer.available_isos|length }}</b></li>
+  </ul>
+  <p class="quiet">Built from {{ m.footer.generated_from }} — there is no timestamp on this page,
+  because the same files must produce the same page on any machine on any day. Files that belong to
+  no account are counted here and are on no list above: nothing knows whose week they are, and the
+  dashboard names them one by one.</p>
+</main>

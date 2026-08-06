@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{#
+  The week file in a box. Nothing between the person and their own text: no rendering of the
+  grammar, no field editors, no autocomplete on a status. What is in the box is the file.
+
+  Three buttons and each of them is a different question.
+    Validate  — what does week.py make of this text? Findings, never a verdict. Writes nothing.
+    Preview   — what would the page look like? A real form, so the six tabs open in a new tab.
+    Save      — write it. The only one of the three that produces a record.
+#}
+{% block title %}{{ iso }} — {{ me.name }} — weekly report{% endblock %}
+{% block bodyclass %}page editor-page{% endblock %}
+{% block content %}
+{% include "_toolbar.html" %}
+
+<main class="wrap">
+  <div class="head-row">
+    <h1>{{ iso }}</h1>
+    <div class="week-nav">
+      <form method="get" action="/me/edit" class="inline">
+        <label for="iso">Week</label>
+        <input id="iso" name="iso" value="{{ iso }}" size="9" spellcheck="false">
+        <button class="btn" type="submit">Open</button>
+      </form>
+      <a class="btn" href="/report/{{ who }}/file/{{ iso }}" target="_blank">The file itself</a>
+    </div>
+  </div>
+
+  {% if banner %}<p class="bad" role="alert">{{ banner }}</p>{% endif %}
+  {#
+    week.py could not read the file. What is in the box below is a lossy decode of it — the server
+    hands over text rather than an exception — so saving it back would replace bytes that cannot be
+    recovered. Read-only until somebody repairs the file itself.
+  #}
+  {% if unreadable %}<p class="bad" role="alert">{{ unreadable }}</p>{% endif %}
+
+  {% if draft %}
+    {% if note %}<p class="note">{{ note }}</p>{% endif %}
+    {#
+      A file an editor on another machine re-saved, with a byte-order mark or CRLF endings in it.
+      Nothing is disabled: the week is writable and Save works. The line says what a Save from a
+      BROWSER cannot help doing to those bytes, before it is done rather than only afterwards —
+      the same loss the save's own warning reports, in the same words.
+    #}
+    {% if bytes_note %}<p class="note">{{ bytes_note }}</p>{% endif %}
+
+    {#
+      The form's own action is the PREVIEW, and that is deliberate: a full page in a new tab is
+      what a form with target=_blank does, and a script that built one would be a script rebuilding
+      week.py's page. Save and Validate are buttons the editor script drives — see static/editor.js.
+    #}
+    <form id="editor" method="post" target="_blank"
+          action="/api/preview/{{ who }}/{{ iso }}"
+          data-who="{{ who }}" data-iso="{{ iso }}" data-csrf="{{ csrf }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="revision" id="revision" value="{{ draft.revision }}">
+      {#- the newline after the tag is eaten by the parser, so the file's first byte survives -#}
+      <textarea id="content" name="content" spellcheck="false" wrap="off"
+                {% if readonly %}readonly{% endif %}>
+{{ draft.content }}</textarea>
+
+      <div class="acts">
+        <button id="validate" class="btn" type="button"{% if readonly %} disabled{% endif %}>Validate</button>
+        <button class="btn" type="submit">Preview</button>
+        <button id="save" class="btn go" type="button"{% if readonly %} disabled{% endif %}>Save</button>
+        <span class="acts-meta">{{ draft.filename }} · {{ draft.bytes }} bytes · {{ state }}</span>
+      </div>
+    </form>
+
+    <div id="panel" class="panel" hidden></div>
+    <script src="/static/editor.js" defer></script>
+  {% else %}
+    <p class="note">{{ missing }}</p>
+    <div class="choices">
+      <section class="choice">
+        <h2>Start this week</h2>
+        <p>week.py writes the form: every task that is still open carries forward with its id, and
+        every <code>did</code> and <code>effort</code> comes back blank, because those describe one
+        week and nobody has worked this one yet.</p>
+        <form method="post" action="/start-week">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="iso" value="{{ iso }}">
+          <button class="btn go" type="submit">Start {{ iso }}</button>
+        </form>
+      </section>
+      <section class="choice">
+        <h2>Read the form manual</h2>
+        <p>The four line shapes, the six statuses, and the next free id — as the form itself
+        prints them.</p>
+        <a class="btn" href="/manual">Read the form manual</a>
+      </section>
+    </div>
+  {% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}sign in — weekly report{% endblock %}
+{% block bodyclass %}page mid{% endblock %}
+{% block content %}
+<main class="card">
+  <h1>weekly report</h1>
+  <p class="lede">One file per week, kept for ever. Sign in to read yours and to write this one.</p>
+
+  {% if refusal %}<p class="bad" role="alert">{{ refusal }}</p>{% endif %}
+
+  {#
+    No CSRF token on this form, and there cannot be one: a token belongs to a session and there is
+    no session until this form succeeds.
+  #}
+  <form method="post" action="/login" class="stack">
+    <label for="username">Username</label>
+    <input id="username" name="username" value="{{ username }}" autocomplete="username"
+           autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required>
+
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+    <button class="btn go" type="submit">Sign in</button>
+  </form>
+
+  <p class="quiet">No account is created here. A manager makes accounts and sets the first
+  password.</p>
+</main>
+{% endblock %}

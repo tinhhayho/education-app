@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{#
+  Accounts. The same operations as `python -m server.cli add-user` and friends, through the same
+  functions in services.py — so a name refused here is refused there, in the same words.
+
+  A password appears exactly once, in the response to the request that set it, exactly like a
+  minted token. What is stored is a scrypt record, which is enough to check a password and not
+  enough to reproduce one, so there is no second chance to read it and no page that could offer
+  one. If it is lost, reset it again.
+
+  Nothing on this page deletes anything. Deactivating ends an account's sessions and stops it
+  signing in; the weeks it filed stay in `weeks/` for ever, which is why the name stays too.
+#}
+{% block title %}accounts — weekly report{% endblock %}
+{% block content %}
+{% include "_adminbar.html" %}
+
+<main class="wrap">
+  <h1>Accounts</h1>
+  <p class="lede">Everybody who has an account here, active or not. There is no sign-up: an account
+  is made on this page or at a terminal, and a username is permanent because it is in the filenames
+  under <code>weeks/</code>.</p>
+
+  {% if secret %}
+    <section class="secret">
+      <h2>Copy it now — it is not stored</h2>
+      <p>This is the password for <b>{{ secret_for }}</b>, and the only time this server will ever
+      show it. What is kept is a scrypt record of it, which is enough to check a password and not
+      enough to reproduce one. If it is lost, reset the password again — nothing here can recover
+      this one.</p>
+      <pre class="manual" id="secret">{{ secret }}</pre>
+    </section>
+  {% endif %}
+
+  <table class="grid">
+    <thead>
+      <tr><th>username</th><th>display name</th><th>role</th><th>state</th><th>created</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for person in users %}
+      <tr{% if not person.is_active %} class="off"{% endif %}>
+        <td class="mono">{{ person.username }}</td>
+        <td>{{ person.display_name or "" }}</td>
+        <td>{{ person.role }}</td>
+        <td>{{ "active" if person.is_active else "deactivated" }}</td>
+        <td class="mono nowrap">{{ person.created_at }}{% if person.created_by %} <span class="quiet">by {{ person.created_by }}</span>{% endif %}</td>
+        <td class="acts-cell">
+          {% if person.is_active %}
+            <form class="inline" method="post" action="/admin/users/{{ person.username }}/deactivate">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn" type="submit">Deactivate</button>
+            </form>
+          {% else %}
+            <form class="inline" method="post" action="/admin/users/{{ person.username }}/reactivate">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn" type="submit">Reactivate</button>
+            </form>
+          {% endif %}
+          <form class="inline" method="post" action="/admin/users/{{ person.username }}/reset-password">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn" type="submit">Reset password</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="quiet">Resetting a password closes every session that account had open, and shows the
+  new one once on the page that comes back.</p>
+
+  <h2>Add an account</h2>
+  <form class="row" method="post" action="/admin/users">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" size="16" spellcheck="false" autocapitalize="off"
+           autocorrect="off" required>
+    <label for="display_name">Display name</label>
+    <input id="display_name" name="display_name" size="20">
+    <label for="role">Role</label>
+    <select id="role" name="role">
+      {% for role in roles %}<option value="{{ role }}">{{ role }}</option>{% endfor %}
+    </select>
+    <button class="btn go" type="submit">Create</button>
+  </form>
+  <p class="quiet">Lowercase letters, digits and underscore, up to 32 — <b>no dashes</b>. The dash
+  separates the two halves of <code>&lt;who&gt;-&lt;ISO week&gt;.md</code>, and week.py finds a
+  person's weeks by matching that prefix, so a dash inside a name would put one person's filenames
+  on another person's page. The password is generated and shown once.</p>
+</main>
+{% endblock %}

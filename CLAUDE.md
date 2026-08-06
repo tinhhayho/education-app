@@ -56,6 +56,50 @@ not add a config file, do not factor the grammar out. It has to keep working whe
 thing somebody copied onto another machine, which is the whole reason this folder exists in the
 form it does.
 
+## The server (server/)
+
+`server/` is a FastAPI + MCP extension that serves this folder's format to a team. It has its own
+venv (`server/.venv`, created with `uv`) and its own pinned requirements. Law 9 covers `week.py`,
+not the server — see `AGENTS.md`, "When this folder is served".
+
+The runtime data directory lives OUTSIDE this repo. It holds `weeks/`, a checksum-synced copy of
+`week.py`, a SQLite database, and a git repo whose commits are the audit trail.
+
+```
+python -m server --config <toml>              # run it (or WEEKLY_* env vars)
+server/.venv/bin/pytest server/tests          # the tests
+python -m server.cli ...                      # admin operations
+```
+
+All three of those run today, and so does everything the extension was planned to be: the
+reporter's pages (`/login`, `/me` — the toolbar above a frame holding week.py's own page —
+`/me/edit`, `/manual`, `/me/tokens`, `/me/history.zip`), the manager's (`/dashboard`, `/aggregate`,
+`/admin/users`, `/admin/grants`, `/audit`), `/search` for anybody over the weeks they may read, the
+JSON API under all of it, MCP on `/mcp` with a standard-library stdio bridge beside it, and
+`server.cli backup` with a systemd timer that is meant to be enabled. Nothing in the plan is
+outstanding, and `server/README.md` is the operator's side of all of it.
+
+These are laws of the extension. None of them can be re-derived by reading the code quickly, and
+each one is a bug the first time it is broken.
+
+1. **The server imports the DATA-DIR copy of `week.py`**, not the one in this repo. `week.py`
+   resolves `ROOT` against its own file location and not the working directory, so the copy is
+   what anchors the paths at the data directory.
+2. **`--new-week` runs as a subprocess in a staged snapshot** holding only the weeks OLDER than the
+   target week. A backfill must never carry a future board backwards.
+3. **`build_html` rebinds the module global `WEEK_AT`.** Every in-process render therefore holds
+   one `RENDER_LOCK`.
+4. **The write sequence is atomic-write, then git commit, then audit, then cache rewarm.** A write
+   that did not commit is rolled back.
+5. **One process (`workers=1`), holding an `flock` on the data directory.**
+6. **The determinism self-check applies to server renders too** — render twice, `cmp`.
+7. **The page in a browser is week.py's bytes, framed.** `/report/{who}` serves the render
+   untouched and the UI puts a toolbar OUTSIDE an iframe around it. Injecting chrome into
+   `build_html` output is law 8 broken from the other side.
+8. **A write arriving on the session cookie carries that session's CSRF token; a bearer write
+   never does.** One dependency (`auth.require_csrf`), on every state-changing route, API and page
+   alike. The cookie is ambient authority and the `Authorization` header is not.
+
 ## Verify by running, including the ugly cases
 
 Not by reasoning about them. The standard set: a week file nobody filled in, a field written

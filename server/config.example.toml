@@ -1,0 +1,84 @@
+# weekly-report server configuration.
+#
+# Copy this to /etc/weekly-report.toml and edit, then start the server with
+#   python -m server --config /etc/weekly-report.toml
+#
+# Every key below has a working default EXCEPT [data] dir, which you must set yourself.
+# Every key can also be given as an environment variable, named in the comment above it, and
+# the environment always wins over this file. Order, highest first:
+#
+#   environment variable  >  this file  >  built-in default
+#
+# Anything unusable stops the server at startup with one line on stderr and exit code 2.
+# It will not start on a timezone it cannot load or a data directory it cannot write to.
+
+[server]
+
+# WEEKLY_BIND — the address to listen on.
+# 127.0.0.1 answers only on this machine, which is the safe default and what you want if a
+# reverse proxy sits in front. Use 0.0.0.0 to answer on the LAN.
+bind = "127.0.0.1"
+
+# WEEKLY_PORT — 1 to 65535.
+port = 8383
+
+# WEEKLY_BASE_URL — how people reach this server from their own machines.
+# Defaults to http://<bind>:<port>, which becomes wrong the moment you bind 0.0.0.0: set it to
+# the address colleagues actually type. Later phases put this in links they receive, and a link
+# to http://0.0.0.0:8383 opens nothing on anybody's laptop. A trailing slash is ignored.
+#
+# Plain HTTP, deliberately. This system is built to run on a trusted LAN and it does not
+# terminate TLS itself. That is an explicit, accepted choice rather than an oversight or a
+# to-do: it is what lets the whole thing be one venv and one systemd unit with no certificate
+# to renew. If it needs to be reachable from outside that LAN, do not expose this port —
+# put it behind a reverse proxy that terminates TLS and set base_url to the proxy's https://
+# address.
+base_url = "http://127.0.0.1:8383"
+
+# WEEKLY_ALLOWED_HOSTS — every Host: header the MCP endpoint at /mcp will answer to.
+# In the environment it is a comma-separated list; here it is a TOML array.
+#
+# The MCP transport carries DNS-rebinding protection and, left to itself, trusts only localhost.
+# Agents connect over the LAN by whatever address their owner typed, so every one of those has to
+# be named here or the request is refused before a single tool runs. Leave it unset and the
+# server derives the list from what it already knows:
+#
+#   <bind>:<port>, <bind>, the host[:port] out of base_url, localhost:<port>, 127.0.0.1:<port>
+#
+# Set it by hand when this server is reached under a name none of those cover — a reverse proxy,
+# a DNS alias, a second interface. The rest of the server does not read this: it is the MCP
+# transport's guest list and nothing else.
+# allowed_hosts = ["weekly.lan", "weekly.lan:8383", "192.168.1.10:8383"]
+
+[data]
+
+# WEEKLY_DATA_DIR — REQUIRED, no default.
+# Everything this server owns lives under here. There is no default because guessing where a
+# team's records live is the one mistake that would be silently destructive, so the server
+# refuses to start until somebody says.
+#
+# It is created if it does not exist, and it must be writable by the user the service runs as.
+# Back this directory up; it is the whole system's state.
+dir = "/var/lib/weekly-report"
+
+[time]
+
+# WEEKLY_TIMEZONE — an IANA name, e.g. Asia/Ho_Chi_Minh, Europe/Berlin, UTC.
+# This decides which ISO week a report belongs to, so it should be the timezone the team
+# actually works in, not the server's. The default is UTC, which is a stated convention rather
+# than a guess about you — set it. Must be loadable by Python's zoneinfo (install the system
+# tzdata package if it is not).
+timezone = "Asia/Ho_Chi_Minh"
+
+[auth]
+
+# WEEKLY_SESSION_TTL_HOURS — how long a login lasts before somebody signs in again.
+# 168 is seven days: long enough that nobody logs in twice in one week. Minimum 1.
+session_ttl_hours = 168
+
+[limits]
+
+# WEEKLY_MAX_DRAFT_BYTES — the largest week a single submission may be, in bytes.
+# 262144 is 256 KiB, which is enormous for a week of prose and small enough that a runaway
+# paste cannot fill the disk. Minimum 1.
+max_draft_bytes = 262144

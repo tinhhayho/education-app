@@ -128,3 +128,29 @@ true then. Say so.
 
 Run the render twice and compare the two files (`cmp`, or check the byte size). They must be
 identical. If they are not, something non-deterministic got in — report it, do not patch around it.
+
+## When this folder is served
+
+The laws above bind the server's data directory and the server itself exactly as they bind
+`week.py`. The server is another agent working in this folder's format, and it gets no exemption:
+it never repairs a value, it never invents one, it never closes a task, it never edits history.
+
+Four of them need a word about how they read once there is a server. The rest are unchanged.
+
+- **Law 9 is re-scoped, not relaxed.** "No dependencies" applies to `week.py` itself, which stays
+  pure standard library and must keep running when it is the only file somebody copied onto
+  another machine. The server under `server/` carries its own pinned `requirements.txt`. Nothing
+  from it may leak into `week.py`.
+- **Law 12 is unchanged.** The server COPIES `week.py` into its data directory and verifies the
+  copy by checksum at startup. It never edits it, there or here.
+- **Law 7 gains its one sanctioned exception.** A past week may change only through the server's
+  manager reopen — audited, logged, and written only by the week's OWNER. A manager reopens; a
+  manager never rewrites somebody's report.
+- **Law 8 holds.** The pages the server hands out of its cache are rebuilt from the files on every
+  accepted write. They are never hand-edited.
+
+The **Never** list above is the same laws in short form, and it reads the same way. "Add a
+dependency, a build step, or a config file" is about `week.py` and this folder, which stay exactly
+as they are; the server's dependencies and its config file live under `server/` and in its own
+data directory. "Edit, rename or delete anything already in `weeks/`" admits the one audited
+reopen named above, by the week's owner, and nothing else.

@@ -1,0 +1,16 @@
+<!doctype html>
+{#
+  The shell every page of the reporter UI extends. One stylesheet, no framework, and no script
+  except on the editor, which names its own. English only, like everything this system prints.
+#}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}weekly report{% endblock %}</title>
+<link rel="stylesheet" href="/static/wr.css">
+</head>
+<body class="{% block bodyclass %}page{% endblock %}">
+{% block content %}{% endblock %}
+</body>
+</html>

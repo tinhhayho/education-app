@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{#
+  What somebody with no files at all sees instead of a report. Three choices and no fourth: the
+  page cannot render (there is nothing to render) and week.py's own refusal names a command nobody
+  here has a terminal for.
+
+  The full toolbar is not drawn — every button on it would lead to a page about weeks that do not
+  exist yet.
+#}
+{% block title %}your first week — weekly report{% endblock %}
+{% block content %}
+<header class="bar">
+  <div class="bar-who"><span class="mark">weekly</span><b>{{ me.name }}</b></div>
+  <nav class="bar-acts">
+    <form class="inline" method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Sign out</button>
+    </form>
+  </nav>
+</header>
+
+<main class="card wide">
+  <h1>Nothing on record yet</h1>
+  <p class="lede">A week here is one Markdown file, written by you, kept for ever. The page you
+  will see afterwards is the difference between those files — which is the only thing that says
+  what actually moved. Start {{ me.current_week }} one of three ways.</p>
+
+  <div class="choices">
+    <section class="choice">
+      <h2>Start with a filled example</h2>
+      <p>A first week already holding an illustrative task, a blocked one and a question, so the
+      shape of a filled form is obvious. week.py writes it and calls it
+      <q>filled with an illustrative example — overwrite every line of it</q>. None of it is a
+      claim about your work.</p>
+      <form method="post" action="/start-week">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="sample" value="1">
+        <button class="btn go" type="submit">Start with a filled example</button>
+      </form>
+    </section>
+
+    <section class="choice">
+      <h2>Start empty</h2>
+      <p>A blank first week: two placeholder domains to rename, and your own tasks under them. The
+      manual is printed at the top of the file itself.</p>
+      <form method="post" action="/start-week">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn go" type="submit">Start empty</button>
+      </form>
+    </section>
+
+    <section class="choice">
+      <h2>Read the form manual first</h2>
+      <p>The grammar is four line shapes and a closed set of six statuses. It is a five-minute
+      read and it is the same text that will be at the top of your file.</p>
+      <a class="btn" href="/manual">Read the form manual</a>
+    </section>
+  </div>
+</main>
+{% endblock %}

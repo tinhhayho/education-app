@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{#
+  Every refusal a page can hit, in the words errors.py makes it in. The sentence is not edited,
+  shortened or explained here: it already says what was not written, what to do next, and who can
+  do it. See routes/web.py: wr_error_handler.
+
+  `bare` is for the one place this is rendered INSIDE another page — the report frame — where a
+  second toolbar and a second set of links would be two of everything.
+#}
+{% block title %}{{ code }} — weekly report{% endblock %}
+{% block content %}
+{% if me and not bare|default(false) %}{% include "_toolbar.html" %}{% endif %}
+
+<main class="card">
+  {% if not bare|default(false) %}<h1>That did not happen</h1>{% endif %}
+  <p class="bad" role="alert">{{ sentence }}</p>
+  <p class="quiet mono">{{ code }}</p>
+  {% if not bare|default(false) %}
+    <p>
+      {% if me %}<a class="btn" href="/me">My week</a>{% else %}<a class="btn" href="/login">Sign in</a>{% endif %}
+    </p>
+  {% endif %}
+</main>
+{% endblock %}

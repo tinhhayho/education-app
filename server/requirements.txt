@@ -1,0 +1,8 @@
+# Runtime dependencies of the weekly-report server, pinned exactly.
+# Direct dependencies only — the resolver pins the rest. Install with:
+#   uv pip install --python server/.venv/bin/python -r server/requirements.txt
+fastapi==0.141.1
+uvicorn==0.52.1
+jinja2==3.1.6
+python-multipart==0.0.32
+mcp==2.0.0

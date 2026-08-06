@@ -1,0 +1,45 @@
+# weekly-report server.
+#
+# ADJUST THE PATHS BELOW before installing. This unit assumes the layout the README describes:
+#   /opt/weekly-report        the checkout, with the venv at server/.venv
+#   /etc/weekly-report.toml   the config file
+#   /var/lib/weekly-report    the data directory ([data] dir in that config)
+#   user and group `weekly`   which must own /var/lib/weekly-report
+# If your data directory is somewhere else, change BOTH the config file AND ReadWritePaths
+# below, or the service will start and then be unable to write a single week.
+#
+# Install:
+#   sudo cp weekly-report.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now weekly-report.service
+#   systemctl status weekly-report.service && curl -s localhost:8383/healthz
+
+[Unit]
+Description=weekly-report server
+Documentation=file:/opt/weekly-report/server/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=weekly
+Group=weekly
+
+# WorkingDirectory is load-bearing, not cosmetic: `python -m server` finds the package because
+# python puts the working directory at the front of sys.path. Point it at the directory that
+# CONTAINS server/, not at server/ itself.
+WorkingDirectory=/opt/weekly-report
+ExecStart=/opt/weekly-report/server/.venv/bin/python -m server --config /etc/weekly-report.toml
+
+Restart=on-failure
+RestartSec=2
+
+# Sandboxing. The service reads a config file and writes exactly one directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/weekly-report
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

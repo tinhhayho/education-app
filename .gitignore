@@ -1,2 +1,5 @@
 __pycache__/
 *-weekly.html
+server/.venv/
+.pytest_cache/
+server/config.toml

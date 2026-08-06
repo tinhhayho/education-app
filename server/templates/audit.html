@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{#
+  What this server did: one row per thing that happened, newest first, and nothing that can be
+  changed from here. The table is append-only in SQLite itself — a DELETE is refused by a trigger
+  and the only UPDATE allowed is filling in a git commit hash that was not known yet — so this page
+  is read-only by the shape of the thing it reads, not by leaving buttons off.
+
+  There are two trails and this is one of them. `git log` in the data directory is the record of
+  what the FILES say; this is the record of what the server did. They meet at the commit column: a
+  row that changed a file carries the hash of the commit that changed it.
+#}
+{% block title %}audit — weekly report{% endblock %}
+{% block content %}
+{% include "_adminbar.html" %}
+
+<main class="wrap">
+  <h1>Audit</h1>
+  <p class="lede">Every sign-in, every account change, every grant, every accepted write. The
+  actor is who caused it, <code>via</code> is which door they came through — a browser session, an
+  API token, the command line, or the server itself.</p>
+
+  <form class="row" method="get" action="/audit">
+    <label for="action">Action</label>
+    <select id="action" name="action">
+      <option value="">any</option>
+      {% for name in page.actions %}
+      <option value="{{ name }}"{% if name == page.action %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    <label for="actor">Actor</label>
+    <input id="actor" name="actor" size="12" value="{{ page.actor }}" placeholder="boss, cli, system"
+           spellcheck="false">
+    <label for="subject">Subject contains</label>
+    <input id="subject" name="subject" size="16" value="{{ page.subject }}" placeholder="nora"
+           spellcheck="false">
+    <label for="limit">Rows</label>
+    <input id="limit" name="limit" size="4" value="{{ page.limit }}" spellcheck="false">
+    <button class="btn" type="submit">Filter</button>
+    <a class="btn" href="/audit">Clear</a>
+  </form>
+
+  <table class="grid audit">
+    <thead>
+      <tr><th>at</th><th>actor</th><th>via</th><th>action</th><th>subject</th><th>detail</th><th>commit</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.rows %}
+      <tr>
+        <td class="mono nowrap">{{ row.at }}</td>
+        <td>{{ row.actor }}</td>
+        <td>{{ row.via }}</td>
+        <td class="mono">{{ row.action }}</td>
+        <td class="mono">{{ row.subject }}</td>
+        <td class="mono detail">{{ row.detail_text }}</td>
+        <td class="mono">{{ row.git_commit }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="quiet">Nothing matches that filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if page.older %}
+    <p><a class="btn" href="/audit?{{ query }}&amp;before={{ page.older }}">Older rows</a></p>
+  {% else %}
+    <p class="quiet">That is the whole of it under this filter — there is nothing older.</p>
+  {% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{#
+  "Where did I write that." One literal substring, across the week files this person may read.
+
+  Three things on this page are decisions rather than layout.
+
+    * **The line is shown VERBATIM.** Not stripped, not shortened, not highlighted — `white-space:
+      pre-wrap` in the stylesheet is part of that, because a continuation line in a week file is
+      two-space indented and an indent that vanished would be the page editing the record. Jinja
+      escapes it on the way out; what a reader sees is the characters that are in the file.
+    * **The filename is not a link.** `/report/{who}/file/{iso}` resolves a week to ONE file, and a
+      week that has two (a legacy import — nothing in a data directory is ever deleted to make room)
+      would send somebody to the other one. A link that points at a different file than the line
+      came from is worse than no link.
+    * **Whichever bar you arrived on is the bar you keep.** A manager's five pages are about other
+      people's files and this is a sixth; everybody else gets their own toolbar. The page is the
+      same page either way — what it searches is what the caller may read, and that is decided in
+      `services.search_weeks` and not here.
+#}
+{% block title %}search — weekly report{% endblock %}
+{% block content %}
+{% if me.is_manager %}{% include "_adminbar.html" %}{% else %}{% include "_toolbar.html" %}{% endif %}
+
+<main class="wrap">
+  <h1>Search</h1>
+  <p class="lede">A literal substring across the week files you may read — never a pattern.
+  <code>T7</code>, <code>lsio-driver</code> and <code>MR !214</code> are looked for exactly as
+  typed, and every match is the whole line as it stands in the file.</p>
+
+  <form class="row" method="get" action="/search">
+    <label for="q">Text</label>
+    <input id="q" name="q" size="34" value="{{ q }}" placeholder="pinmux" spellcheck="false">
+    <label for="who">In</label>
+    <select id="who" name="who">
+      <option value="">everybody you may read</option>
+      {% for person in me.visible %}
+      <option value="{{ person.username }}"{% if person.username == who %} selected{% endif %}>{{ person.display_name or person.username }}{% if person.self %} (you){% endif %}{% if not person.is_active %} — deactivated{% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="btn go" type="submit">Search</button>
+  </form>
+
+  {% if result is none %}
+    <p class="quiet">Nothing has been searched yet. Type something and press Search — case is
+    ignored, and a blank box searches nothing.</p>
+  {% else %}
+    <p class="quiet">{{ result.matches|length }} matching line{% if result.matches|length != 1 %}s{% endif %}
+    for <code>{{ result.query }}</code>, case ignored. Searched every week file on record for
+    {{ result.searched|join(", ") }}.</p>
+
+    {% if result.truncated %}
+      {#
+        A cap, not a page. There is no page two here and there will not be one: somebody looking at
+        200 matching lines has asked a question with a different shape, and a list that stopped
+        without saying so would read as the whole answer.
+      #}
+      <p class="note">The first {{ result.cap }} matching lines are listed and the search stopped
+      there; there are more. This is a cap and not a first page — narrow the text and ask again.</p>
+    {% endif %}
+
+    {% if result.matches %}
+      <table class="grid search">
+        <thead>
+          <tr><th>who</th><th>week</th><th>file</th><th>line</th><th>the line, as it is written</th></tr>
+        </thead>
+        <tbody>
+          {% for match in result.matches %}
+          <tr>
+            <td>{{ match.who }}</td>
+            <td class="mono nowrap">{{ match.iso }}</td>
+            <td class="mono">{{ match.filename }}</td>
+            <td class="mono nowrap">{{ match.line_no }}</td>
+            <td class="mono line">{{ match.line }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="quiet">No line in those files contains that text. It is a substring and nothing
+      else — no wildcards, no word boundaries — so a hyphen, a space or a bracket that is not in the
+      file is enough to miss.</p>
+    {% endif %}
+
+    {% if result.unsearchable %}
+      <h2>Not searched</h2>
+      <p>These files are in <code>weeks/</code> and could not be read, so whether that text is in
+      them is not known. They are named rather than skipped: a search that quietly ignored a file
+      would be answering a question it never asked.</p>
+      <ul class="sentences">
+        {% for bad in result.unsearchable %}
+        <li>{{ bad.error }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}
