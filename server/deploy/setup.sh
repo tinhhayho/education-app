@@ -291,7 +291,13 @@ Then:
     data        $DATA_DIR      (weeks/, week.py, db/, and the git history — this is everything)
     back up     press "Back up now" on the dashboard, or:
                 $PY -m server.cli --config $CONFIG backup${BACKUP_REMOTE:+ --push}
-    as a service  server/deploy/weekly-report.service — adjust the paths at the top and install it
+    stop it     Ctrl-C in this terminal. It shuts down cleanly and lets go of the data
+                directory's lock; a write in flight either committed or did not happen.
+    as a service  server/deploy/weekly-report.service — adjust the paths at the top and install
+                it, then: systemctl start|stop|status weekly-report
+
+The MCP endpoint is part of this server, on the same port and the same tokens — $BASE_URL/mcp.
+There is nothing separate to start or stop, and /healthz says whether it came up.
 EOF
 [ "$BACKUP_REMOTE" = "none" ] && cat <<EOF
 

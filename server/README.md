@@ -154,6 +154,30 @@ coordinates writers inside a single process image; a second worker would hold it
 it was alone, and let two people write the same week file at once. Scaling past one process means
 moving the locking out of the process first, not adding the flag back.
 
+## Stopping it
+
+There is one process and it holds one lock, so stopping it is stopping that process — and it is
+always safe to do. A write is an atomic rename followed by a commit: whatever was in flight either
+finished and is a record, or did not happen and left nothing behind. Nothing needs draining first.
+
+| How you started it | How you stop it |
+| --- | --- |
+| `python -m server` in a terminal | **Ctrl-C**. uvicorn shuts down, the MCP session manager exits with the app's lifespan, and the flock is released with the process. |
+| `weekly-report.service` | `sudo systemctl stop weekly-report` — and `restart`, `status`, `journalctl -u weekly-report -f` for the rest. |
+| `deploy/deploy-docker.sh` | `docker stop weekly-report`, `docker start weekly-report`, `docker logs -f weekly-report`. The data directory is a bind mount, so the container is disposable and stopping it loses nothing. |
+
+**The MCP endpoint has no separate lifecycle.** It is mounted into this application on the same
+port with the same tokens, its session manager is entered by the app's own lifespan, and it goes
+down when the app does. There is nothing to start, stop or restart on its own; `/healthz` reports
+`"mcp": true` when it came up.
+
+If a server was killed rather than stopped — `kill -9`, a power cut — the next one starts anyway.
+The lock is an `flock` held by a process, so it dies with it; `.lock` staying behind on disk is
+normal and it must not be deleted. A start that refuses with *"already locked"* means a server
+really is still running: find it (`systemctl status`, `docker ps`, `pgrep -af "python -m server"`)
+and stop that one. Deleting the lock file to get past the message lets a second server write the
+same directory, which is the one thing the lock exists to prevent.
+
 ## The data directory
 
 Opened at startup, before the port is bound. Starting on an empty directory is normal — that is
