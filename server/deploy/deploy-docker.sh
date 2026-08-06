@@ -113,12 +113,38 @@ Use one or the other, not both: the data directory is flock-guarded, so whicheve
 second refuses to start.
 BANNER
 
+# The whole build output goes to a file, always. Docker's default progress display collapses what
+# it has already shown, so a suite that fails inside a build leaves nothing on screen to read —
+# and "the test suite failed" with no way to find out which test is a dead end for whoever ran
+# this. `--progress=plain` keeps every line, and the file is named in the failure.
+BUILD_LOG="${TMPDIR:-/tmp}/weekly-report-build.log"
+
 if [ "$RUN_TESTS" -eq 1 ]; then
     echo "building with the test suite (once per code change; --skip-tests to skip) ..."
-    docker build --target test -t "$IMAGE-test" "$REPO" || die "the test suite failed inside the build — that image does not deploy"
+    echo "  full output: $BUILD_LOG"
+    if ! docker build --progress=plain --target test -t "$IMAGE-test" "$REPO" >"$BUILD_LOG" 2>&1; then
+        echo >&2
+        echo "--- the last 40 lines of $BUILD_LOG ---" >&2
+        tail -40 "$BUILD_LOG" >&2
+        echo >&2
+        echo "The first failure is usually the only one that matters — hundreds of errors after it" >&2
+        echo "are the same cause repeating. Find it with:" >&2
+        echo "    grep -A 30 'ERRORS\|ERROR at setup\|FAILURES' $BUILD_LOG | head -50" >&2
+        echo >&2
+        echo "If they are timeouts rather than assertions, the cause is the machine and not the" >&2
+        echo "code: security software that inspects every exec (an EDR agent) can make the several" >&2
+        echo "thousand subprocesses this suite runs take minutes instead of seconds. Ask for" >&2
+        echo "/var/lib/docker to be excluded from scanning, or build this image somewhere else and" >&2
+        echo "pull it here." >&2
+        die "the test suite failed inside the build — that image does not deploy"
+    fi
+    echo "  suite passed: $(grep -oE '[0-9]+ passed[^)]*' "$BUILD_LOG" | tail -1)"
 fi
 echo "building the runtime image ..."
-docker build -t "$IMAGE" "$REPO" || die "docker build failed"
+docker build --progress=plain -t "$IMAGE" "$REPO" >>"$BUILD_LOG" 2>&1 || {
+    tail -30 "$BUILD_LOG" >&2
+    die "docker build failed — the full output is in $BUILD_LOG"
+}
 
 # --- the data directory ---------------------------------------------------------------------------
 
