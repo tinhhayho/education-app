@@ -184,6 +184,55 @@ def head(data_dir: str | Path) -> str | None:
     return proc.stdout.strip() or None
 
 
+def push(data_dir: str | Path, remote: str) -> dict[str, str]:
+    """Send this data directory's history to `remote`. One way, fast-forward only.
+
+    This is the off-machine half of a backup, and it works because the data directory has been a
+    git repository since the first start: `weeks/` and `week.py` are tracked, and everything
+    derived — `db/`, `cache/`, `tmp/`, `backups/` — is in its `.gitignore`. So what leaves this
+    machine is the RECORD and nothing else. **No password record, no session id, no CSRF token and
+    no audit table travels**, because none of those is in the repository to begin with. That is a
+    property of the layout rather than a filter applied here, which is why it cannot quietly stop
+    being true.
+
+    Three things it deliberately does not do.
+
+    * **It never fetches, pulls or merges.** The data directory is the authority; a remote is a
+      copy. Reading from one and merging it in is how somebody's week gets overwritten by an older
+      version of itself.
+    * **It never forces.** The history here only ever grows — one commit per accepted write — so
+      an ordinary push always fast-forwards. A rejection means the remote holds something this
+      machine has not got, and the honest answers to that are "you pointed two servers at one
+      remote" or "somebody rewrote it". Either way a human decides, not a timer at 3 a.m.
+    * **It does not create the remote or hold a credential.** The URL comes from the config; the
+      key comes from the environment the process runs in — an SSH deploy key with write access is
+      the usual answer. Nothing secret is stored by this server or written into the repository.
+
+    The remote is set by URL on every call rather than remembered under a name, so changing the
+    config changes where the next push goes, with nothing stale left in `.git/config` to disagree
+    with it.
+    """
+    data_dir = Path(data_dir)
+    if not _is_repo(data_dir):
+        raise GitError(["git", "push"], 1, f"{data_dir} is not a git repository yet")
+    if not remote or remote.startswith("-"):
+        raise GitError(["git", "push"], 1, f"{remote!r} is not a usable git remote")
+
+    branch = _git(data_dir, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if not branch or branch == "HEAD":
+        raise GitError(["git", "push"], 1, "this repository has no branch checked out")
+
+    # `--` is not accepted by `git push`, so the guard against a URL that looks like an option is
+    # the check above and the one in config.py, at startup, where somebody is watching.
+    proc = _git(data_dir, "push", remote, f"{branch}:{branch}", check=False)
+    if proc.returncode != 0:
+        raise GitError(
+            ["git", "push", remote, branch], proc.returncode,
+            proc.stderr.strip() or proc.stdout.strip(),
+        )
+    return {"remote": remote, "branch": branch, "head": head(data_dir) or ""}
+
+
 def last_modified(data_dir: str | Path, relpath: str | Path) -> str | None:
     """ISO 8601 author date of the last commit touching `relpath`, or None if it has none.
 

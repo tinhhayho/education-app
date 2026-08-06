@@ -47,6 +47,14 @@ class Config:
     # Every `Host:` header the MCP endpoint will answer to. Empty means "derive it" — see
     # __post_init__ and `derived_allowed_hosts`.
     allowed_hosts: list[str] = field(default_factory=list)
+    # Where `backup --push` mirrors the record to. Empty — the default — means it pushes nowhere
+    # and the backup is the local pair of files in `backups/`, exactly as before.
+    #
+    # This is a remote for the DATA directory's own git repository, which tracks `weeks/`,
+    # `week.py` and its `.gitignore` and nothing else. It is NOT the repository this code was
+    # cloned from: the code is public and replaceable, the weeks are neither, and a `git pull` of
+    # a code update into a repository full of somebody's reports is a bad afternoon.
+    backup_remote: str = ""
 
     def __post_init__(self) -> None:
         # frozen dataclasses are written through object.__setattr__; this is the documented idiom.
@@ -123,6 +131,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     time_ = _table(table, "time", where)
     auth = _table(table, "auth", where)
     limits = _table(table, "limits", where)
+    backup = _table(table, "backup", where)
 
     bind_raw, bind_from = _pick("WEEKLY_BIND", server.get("bind"), DEFAULT_BIND, where)
     bind = _as_str(bind_raw, "bind", bind_from)
@@ -171,6 +180,13 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     if max_draft_bytes < 1:
         _die(f"max_draft_bytes must be at least 1; got {max_draft_bytes} ({draft_from}).")
 
+    remote_raw, remote_from = _pick("WEEKLY_BACKUP_REMOTE", backup.get("remote"), "", where)
+    backup_remote = _as_str(remote_raw, "backup remote", remote_from).strip()
+    # A remote that begins with `-` would be read by git as an option rather than an address. It is
+    # refused at startup, where an operator is looking, rather than at 3 a.m. inside a timer.
+    if backup_remote.startswith("-"):
+        _die(f"backup remote must not start with '-'; got {backup_remote!r} ({remote_from}).")
+
     return Config(
         bind=bind,
         port=port,
@@ -180,6 +196,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         session_ttl_hours=session_ttl_hours,
         max_draft_bytes=max_draft_bytes,
         allowed_hosts=allowed_hosts,
+        backup_remote=backup_remote,
     )
 
 

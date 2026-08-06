@@ -57,7 +57,7 @@ def filled(scratch: Path) -> Path:
     """
     d = scratch / "instance"
     one_line_success(run(d, "init-admin", "boss", "--password", "x"))
-    one_line_success(run(d, "add-user", WHO, "--display-name", "Tinh", "--password", "y"))
+    one_line_success(run(d, "add-user", WHO, "--display-name", "Nora", "--password", "y"))
     one_line_success(run(d, "import-weeks", "--user", WHO, "--from", str(REPO_WEEKS)))
     return d
 
@@ -460,3 +460,193 @@ def test_every_unit_passes_systemd_analyze_verify(scratch: Path):
         )
         assert proc.returncode == 0, f"{unit.name}:\n{proc.stdout}{proc.stderr}"
         assert (proc.stdout + proc.stderr).strip() == "", f"{unit.name} verified with complaints"
+
+
+# --- the copy that survives this machine ------------------------------------------------------------
+#
+# A backup in `backups/` is on the same disk as the thing it is a backup of: it covers a mistake and
+# nothing else. `--push` is the other half, and it works because the data directory has been a git
+# repository since the first start. What makes it safe to point at somebody's own hosted repository
+# is the `.gitignore` written when the directory was created: `db/` has been in it from the
+# beginning, so the record travels and the credentials do not.
+
+
+def bare_remote(scratch: Path, name: str = "their-backup.git") -> Path:
+    """An empty repository standing in for a fork's private sibling on a hosting service."""
+    path = scratch / name
+    subprocess.run(["git", "init", "--bare", "-q", str(path)], check=True, timeout=60)
+    return path
+
+
+def clone_of(remote: Path, into: Path, branch: str = "") -> Path:
+    """Clone the branch the data directory actually uses.
+
+    Named explicitly rather than left to the remote's HEAD, and the reason is worth knowing when
+    setting one of these up: an empty repository made with `git init --bare` has its HEAD on
+    whatever `init.defaultBranch` says, which need not be the branch the data directory is on. A
+    hosting service adopts the first branch pushed to an empty repository; a bare directory does
+    not. `git push` reports the branch it sent, and the CLI prints it.
+    """
+    branch = branch or subprocess.run(
+        ["git", "--git-dir", str(remote), "for-each-ref", "--format=%(refname:short)",
+         "refs/heads/"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout.split()[0]
+    subprocess.run(
+        ["git", "clone", "-q", "-b", branch, str(remote), str(into)], check=True, timeout=120
+    )
+    return into
+
+
+def test_the_push_sends_the_record_and_the_tool_that_reads_it(filled: Path, scratch: Path):
+    """What lands on the far end is a working copy of the whole history — not an archive of it.
+
+    This is the property that makes git the right shape for this backup: what comes back is
+    `weeks/` and `week.py`, so somebody who has lost the server entirely can clone their own
+    backup, run `python3 week.py <who>` and read the report, with no server, no database and
+    nothing installed.
+    """
+    remote = bare_remote(scratch)
+    sent = services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+    assert sent["remote"] == str(remote)
+    assert sent["head"] == gitstore.head(filled)
+
+    back = clone_of(remote, scratch / "restored")
+    assert sorted(p.name for p in (back / "weeks").iterdir()) == [
+        f"{WHO}-2026-W28.md", f"{WHO}-2026-W29.md", f"{WHO}-2026-W31.md", f"{WHO}-2026-W32.md"
+    ]
+    for original in (filled / "weeks").iterdir():
+        assert (back / "weeks" / original.name).read_bytes() == original.read_bytes()
+
+    proc = subprocess.run(
+        [sys.executable, "week.py", WHO], cwd=back, capture_output=True, text=True, timeout=120
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith(f"wrote {WHO}-weekly.html")
+
+
+def test_no_database_no_session_and_no_audit_row_ever_leaves_the_machine(
+    filled: Path, scratch: Path
+):
+    """THE test on this feature. A backup remote is somewhere else — often somebody else's server —
+    and the database holds scrypt password records, live session ids and the audit table.
+
+    None of it travels, and not because anything here filters it: `db/`, `cache/`, `tmp/` and
+    `backups/` are in the data directory's `.gitignore`, written when the directory was created.
+    A property of the layout cannot quietly stop being true the way a filter can.
+    """
+    remote = bare_remote(scratch)
+    services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+    back = clone_of(remote, scratch / "restored")
+
+    for forbidden in ("db", "cache", "tmp", "backups", ".lock"):
+        assert not (back / forbidden).exists(), f"{forbidden} was pushed to the backup remote"
+
+    everything = b"".join(
+        p.read_bytes() for p in back.rglob("*") if p.is_file() and ".git/" not in str(p)
+    )
+    assert b"scrypt$" not in everything, "a password record reached the backup remote"
+
+
+def test_the_push_is_recorded_and_the_row_holds_no_credential(filled: Path, scratch: Path):
+    remote = bare_remote(scratch)
+    conn = db.connect(filled)
+    services.push_backup(conn, filled, str(remote), "cli", audit.VIA_CLI)
+
+    row = conn.execute(
+        "SELECT * FROM audit WHERE action = ? ORDER BY id DESC LIMIT 1", (audit.BACKUP_PUSH,)
+    ).fetchone()
+    assert row["subject"] == str(remote)
+    assert (row["actor_name"], row["via"]) == ("cli", audit.VIA_CLI)
+    assert json.loads(row["detail"])["git_head"] == gitstore.head(filled)
+
+
+def test_a_remote_that_has_moved_on_is_refused_rather_than_forced(filled: Path, scratch: Path):
+    """A push never forces, and this is what that is for.
+
+    The history here only grows — one commit per accepted write — so an ordinary push always
+    fast-forwards. A rejection means the remote holds something this machine has not got: two
+    servers pointed at one remote, or somebody rewriting it. Forcing past that would delete
+    whichever of the two was not this one, at three in the morning, with nobody watching.
+    """
+    remote = bare_remote(scratch)
+    services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+
+    # Somebody else commits to the remote, so it is now ahead of us.
+    other = clone_of(remote, scratch / "other")
+    (other / "weeks" / f"{WHO}-2026-W33.md").write_text("# somebody else\n", encoding="utf-8")
+    for argv in (
+        ["git", "add", "-A"],
+        ["git", "-c", "user.name=X", "-c", "user.email=x@y", "commit", "-qm", "theirs"],
+        ["git", "push", "-q"],
+    ):
+        subprocess.run(argv, cwd=other, check=True, timeout=120)
+
+    with pytest.raises(gitstore.GitError) as exc:
+        services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+    assert "reject" in str(exc.value).lower() or "fetch first" in str(exc.value).lower()
+
+    # And the far end still holds their commit: nothing was overwritten.
+    theirs = clone_of(remote, scratch / "check")
+    assert (theirs / "weeks" / f"{WHO}-2026-W33.md").exists()
+
+
+def test_pushing_never_pulls_anything_back_into_the_record(filled: Path, scratch: Path):
+    """The data directory is the authority and a remote is a copy. A backup that could write back
+    into `weeks/` would be a way for an older version of somebody's week to overwrite theirs."""
+    remote = bare_remote(scratch)
+    services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+
+    other = clone_of(remote, scratch / "other")
+    (other / "weeks" / f"{WHO}-2026-W28.md").write_text("# tampered\n", encoding="utf-8")
+    for argv in (
+        ["git", "add", "-A"],
+        ["git", "-c", "user.name=X", "-c", "user.email=x@y", "commit", "-qm", "tampered"],
+        ["git", "push", "-q"],
+    ):
+        subprocess.run(argv, cwd=other, check=True, timeout=120)
+
+    before = (filled / "weeks" / f"{WHO}-2026-W28.md").read_bytes()
+    with pytest.raises(gitstore.GitError):
+        services.push_backup(db.connect(filled), filled, str(remote), "cli", audit.VIA_CLI)
+    assert (filled / "weeks" / f"{WHO}-2026-W28.md").read_bytes() == before
+    assert b"tampered" not in before
+
+
+def test_the_cli_pushes_after_writing_the_local_pair(filled: Path, scratch: Path):
+    remote = bare_remote(scratch)
+    env = {"WEEKLY_BACKUP_REMOTE": str(remote)}
+    proc = run(filled, "backup", "--push", env_extra=env)
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.strip().splitlines()
+    assert lines[0].startswith("wrote backups/weekly-")
+    assert lines[1].startswith("pushed ") and str(remote) in lines[1]
+    assert len(backups(filled)) == 2
+
+
+def test_push_with_no_remote_configured_says_the_local_backup_was_still_written(filled: Path):
+    """Two facts, and they must not be confused with each other. The local half happened."""
+    proc = run(filled, "backup", "--push")
+    line = one_line_failure(proc)
+    assert "no backup remote is configured" in line
+    assert "The local backup above was written." in line
+    assert len(backups(filled)) == 2, "the local backup was thrown away"
+    assert proc.stdout.strip().startswith("wrote backups/weekly-")
+
+
+def test_a_push_that_fails_goes_red_and_names_what_did_happen(filled: Path, scratch: Path):
+    """Exit 2, so a systemd timer shows red. An off-machine backup that quietly did not happen is
+    the one somebody finds out about on the day they need it."""
+    proc = run(filled, "backup", "--push",
+               env_extra={"WEEKLY_BACKUP_REMOTE": str(scratch / "nowhere.git")})
+    line = one_line_failure(proc)
+    assert "the local backup was written, but the push failed" in line
+    assert len(backups(filled)) == 2
+
+
+def test_a_backup_remote_that_looks_like_an_option_is_refused_at_startup(filled: Path):
+    """`--upload-pack=...` as a remote is an argument git would obey. It is caught where an
+    operator is watching rather than inside a timer at three in the morning."""
+    proc = run(filled, "backup", env_extra={"WEEKLY_BACKUP_REMOTE": "--upload-pack=/bin/sh"})
+    line = one_line_failure(proc)
+    assert "must not start with '-'" in line

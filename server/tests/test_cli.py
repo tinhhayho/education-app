@@ -21,11 +21,19 @@ from server import audit, auth, db, gitstore, weekfs
 from .conftest import REPO_ROOT, REPO_WEEKS, TIMEZONE, clean_env, git_subjects, repo_week_files
 
 
-def run(data_dir: Path, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
-    """The CLI as a second process against `data_dir`, configured the way the server is."""
+def run(
+    data_dir: Path, *args: str, stdin: str = "", env_extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """The CLI as a second process against `data_dir`, configured the way the server is.
+
+    `env_extra` is for the settings a particular command reads out of the environment — the backup
+    remote, say. Set here rather than in the caller's own environment, so one test cannot leak a
+    setting into the next one.
+    """
     env = clean_env()
     env["WEEKLY_DATA_DIR"] = str(data_dir)
     env["WEEKLY_TIMEZONE"] = TIMEZONE
+    env.update(env_extra or {})
     return subprocess.run(
         [sys.executable, "-m", "server.cli", *args],
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, env=env, input=stdin,

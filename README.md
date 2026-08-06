@@ -207,8 +207,14 @@ server/deploy/deploy-docker.sh --admin boss     # a fresh machine to a running s
 ```
 
 Its data directory is a git repository, so every accepted write is a commit and the history is the
-audit trail. It keeps the same rules: it never invents a metric, never merges two domains because
-their names look alike, never closes a task, and never edits a past week.
+audit trail. That is also how it backs up: point `[backup] remote` at a **private repository of
+your own** and `server.cli backup --push` mirrors every week ever filed there, with its authors and
+its history. Clone that anywhere and `python3 week.py <who>` reads the reports back with no server
+at all. The database — accounts, passwords, sessions — stays on your machine, because `db/` is in
+the data directory's `.gitignore`.
+
+It keeps the same rules: it never invents a metric, never merges two domains because their names
+look alike, never closes a task, and never edits a past week.
 
 **`server/README.md` is the install and the operations.**
 

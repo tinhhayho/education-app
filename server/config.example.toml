@@ -82,3 +82,27 @@ session_ttl_hours = 168
 # 262144 is 256 KiB, which is enormous for a week of prose and small enough that a runaway
 # paste cannot fill the disk. Minimum 1.
 max_draft_bytes = 262144
+
+[backup]
+
+# WEEKLY_BACKUP_REMOTE — where `server.cli backup --push` mirrors the record to.
+# Empty (the default) means it pushes nowhere and a backup is the local pair of files in
+# `backups/`, which is on the same disk as the thing it is a backup of.
+#
+# This is a git remote for the DATA directory, which has been a git repository since the first
+# start. Point it at a repository of your OWN — a private one — and every accepted write ends up
+# there with its whole history and its real authors. A clone of it is a working copy: `weeks/` and
+# `week.py`, so you can read the reports on any machine with git and python and nothing else.
+#
+# NOT the repository this code came from. The code is public and replaceable; the weeks are
+# neither, and pulling a code update into a repository full of somebody's reports is a bad
+# afternoon. Make a second, private repository for the data.
+#
+# What travels is `weeks/`, `week.py` and the data directory's `.gitignore`. What does not is the
+# database — accounts, password records, live session ids, the audit table — because `db/` has
+# been in that `.gitignore` since the directory was created. That is what makes this safe to point
+# at a hosting service. If you want the database off the machine too, copy `backups/` yourself.
+#
+# The credential is the environment's, never this file's: an SSH deploy key with write access, in
+# the service user's `~/.ssh`. Nothing secret is stored here or in the repository.
+# remote = "git@github.com:you/weekly-report-data.git"

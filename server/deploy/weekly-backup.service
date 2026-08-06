@@ -20,6 +20,18 @@
 # no flock on the data directory. `git bundle` reads through git's own locking, and SQLite's online
 # backup is WAL-safe over a connection of its own. Never add a stop/start around this unit — a
 # backup that needs the server down is a backup somebody eventually skips.
+#
+# TO GET THE BACKUP OFF THIS MACHINE, set [backup] remote in the config file and add `--push` to
+# the ExecStart line below. That mirrors `weeks/` and `week.py` to a private repository of your
+# own; the database stays here, because `db/` is in the data directory's .gitignore. The push
+# needs a key the service user can read, so add:
+#
+#   ReadWritePaths=/var/lib/weekly-report
+#   Environment=GIT_SSH_COMMAND=ssh -i /var/lib/weekly-report/.ssh/backup_key -o IdentitiesOnly=yes
+#
+# and keep that key mode 600 and owned by `weekly`. A failed push exits 2, so the unit goes red —
+# which is the point: an off-machine backup that quietly stopped happening is the one somebody
+# finds out about on the day they need it.
 
 [Unit]
 Description=weekly-report backup

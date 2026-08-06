@@ -155,6 +155,10 @@ def build_parser() -> argparse.ArgumentParser:
         "backup", parents=[common],
         help="write a git bundle of the history and a copy of the database into backups/",
     )
+    p.add_argument(
+        "--push", action="store_true",
+        help="also push weeks/ to the configured backup remote (a copy that survives this machine)",
+    )
     p.set_defaults(func=cmd_backup)
 
     return parser
@@ -411,6 +415,28 @@ def cmd_backup(args: argparse.Namespace, cfg: Config) -> int:
         f"wrote {made['dir']}/{made['bundle']} ({made['bundle_bytes']} bytes) and "
         f"{made['dir']}/{made['db']} ({made['db_bytes']} bytes) — git head {made['git_head']}"
     )
+    if not args.push:
+        return 0
+
+    # The local half has already happened and is already reported, whatever comes next. The two
+    # lines are printed separately for exactly that reason: a push that fails must not read as a
+    # backup that did not happen, and a backup that only landed on this machine must not read as
+    # one that left it.
+    if not cfg.backup_remote:
+        die(
+            "--push was given but no backup remote is configured: set [backup] remote in the "
+            "config file or WEEKLY_BACKUP_REMOTE in the environment. The local backup above was "
+            "written."
+        )
+    try:
+        sent = services.push_backup(
+            conn, cfg.data_dir, cfg.backup_remote, "cli", audit.VIA_CLI
+        )
+    except gitstore.GitError as exc:
+        # Exit 2, so a timer goes red. An off-machine backup that silently did not happen is the
+        # backup somebody finds out about on the day they need it.
+        die(f"the local backup was written, but the push failed: {exc}")
+    print(f"pushed {sent['branch']} to {sent['remote']} — git head {sent['head']}")
     return 0
 
 

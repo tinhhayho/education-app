@@ -794,6 +794,72 @@ locking and cannot see half a commit; the SQLite backup runs over a connection o
 WAL-safe by construction. Nothing in `backups/` is in the git history (it is in the data directory's
 `.gitignore`), and nothing there is ever deleted by this server — pruning old backups is yours.
 
+### Getting the backup off this machine
+
+`backups/` is on the same disk as the thing it is a backup of. It covers a mistake; it does not
+cover the machine. The other half is a **git remote of your own**:
+
+```toml
+[backup]
+remote = "git@github.com:you/weekly-report-data.git"
+```
+
+```sh
+server/.venv/bin/python -m server.cli --config /etc/weekly-report.toml backup --push
+wrote backups/weekly-20260806T031500Z.bundle (48213 bytes) and backups/db-…sqlite3 (139264 bytes) — git head 4f317a15bbaf
+pushed main to git@github.com:you/weekly-report-data.git — git head 4f317a15bbaf
+```
+
+This works because the data directory has been a git repository since the first start, so there is
+nothing to invent: the push sends the commits that are already there, one per accepted write, with
+their real authors and dates.
+
+**Make it a SECOND, PRIVATE repository — not the one you cloned this code from.** The code is
+public and replaceable and you will want to pull updates into it; the weeks are neither, and a
+`git pull` of a code update into a repository full of your team's reports is a bad afternoon. If
+you forked this project, make the data repository its private sibling.
+
+**What travels, and what does not.** `weeks/`, `week.py` and the data directory's `.gitignore` —
+which is to say the record, and the tool that reads it. The database does **not**: `db/` has been
+in that `.gitignore` since the directory was created, so no password record, no live session id
+and no audit row is ever pushed anywhere. That is a property of the layout rather than a filter,
+which is why it cannot quietly stop being true — and it is what makes this safe to point at a
+hosting service. If you want the database off the machine as well, copy `backups/` yourself, where
+you can see what you are copying.
+
+**What comes back is a working copy, not an archive.** Clone your backup repository on any machine
+with git and Python and you can read the reports immediately, with no server and nothing installed:
+
+```sh
+git clone git@github.com:you/weekly-report-data.git recovered
+cd recovered && python3 week.py alex
+```
+
+That is the whole restore for the record. The [drill below](#the-restore-drill) is the one that
+also brings back accounts and the audit trail, from the bundle and the database copy.
+
+Three things it deliberately will not do:
+
+- **It never fetches, pulls or merges.** The data directory is the authority and the remote is a
+  copy. A backup that could write back into `weeks/` would be a way for an old version of somebody's
+  week to overwrite theirs.
+- **It never forces.** The history only grows, so an ordinary push always fast-forwards. A rejection
+  means the remote holds something this machine does not — two servers pointed at one remote, or
+  somebody rewriting it — and a human decides that, not a timer at three in the morning.
+- **It holds no credential.** The URL is configuration; the key belongs to the environment the
+  process runs in. An SSH deploy key with write access, readable only by the service user, is the
+  usual answer — see the comments in `deploy/weekly-backup.service`.
+
+A failed push exits **2** while the local pair of files is still written and still named on stdout.
+Those are two facts and the command keeps them apart: a push that failed must not read as a backup
+that did not happen, and a backup that only landed on this machine must not read as one that left
+it. On a timer, exit 2 is a red unit, which is the point.
+
+One note when you create the remote empty by hand: `git init --bare` puts its `HEAD` on whatever
+`init.defaultBranch` says, which need not be the branch the data directory is on. The push prints
+the branch it sent; clone with `-b <that branch>`, or set the default branch on the remote. A
+hosting service adopts the first branch pushed to an empty repository and this does not come up.
+
 ### Install the timer
 
 ```sh

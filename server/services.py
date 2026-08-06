@@ -1977,6 +1977,39 @@ def take_backup(
     return made
 
 
+def push_backup(
+    conn: sqlite3.Connection,
+    data_dir: str | Path,
+    remote: str,
+    actor: Any,
+    via: str,
+) -> dict[str, Any]:
+    """Mirror the record to `remote` and write it down. The off-machine half of a backup.
+
+    A local backup is two files in `backups/` on the same disk as everything it is a backup of,
+    which covers a mistake and covers nothing else. This is the half that survives the machine:
+    the data directory is a git repository, so somebody's own private repository — a fork's
+    sibling, a server in a cupboard, anything git can push to — is a complete, restorable copy of
+    every week ever filed, with the whole history and every author.
+
+    **What leaves the machine is `weeks/` and `week.py`.** The database is not in the repository —
+    `.gitignore` has had `db/` in it since the directory was created — so accounts, password
+    records, live session ids and the audit table stay here. That is deliberate and it is the
+    reason this is safe to point at a hosted repository: what is mirrored is the record people
+    write, not the credentials they sign in with. An operator who wants the database off the
+    machine too copies `backups/` themselves, where they can see what they are copying.
+
+    The audit row records that a push happened and where to. It does not record a credential,
+    because this never has one: the key belongs to the environment the process runs in.
+    """
+    result = gitstore.push(Path(data_dir), remote)
+    audit.record(
+        conn, actor, via, audit.BACKUP_PUSH, subject=result["remote"],
+        detail={"branch": result["branch"], "git_head": result["head"]},
+    )
+    return result
+
+
 def _copy_database(data_dir: Path, out: Path) -> None:
     """SQLite's own online backup, over a connection this operation opened for itself.
 

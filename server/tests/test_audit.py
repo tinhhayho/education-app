@@ -117,7 +117,7 @@ def test_the_action_constants_are_all_there_and_all_distinct():
     ):
         assert hasattr(audit, name), f"audit.{name} is missing"
         assert getattr(audit, name) in audit.ACTIONS
-    assert len(set(audit.ACTIONS)) == len(audit.ACTIONS) == 20
+    assert len(set(audit.ACTIONS)) == len(audit.ACTIONS) == 21
     assert audit.VIA == ("web", "token", "cli", "system")
 
 
