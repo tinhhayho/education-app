@@ -258,7 +258,8 @@ def test_an_ordinary_search_says_nothing_about_files_it_could_read(web: TestClie
 
 def test_a_reporter_gets_their_own_toolbar_and_not_a_managers(web: TestClient, awkward: Path):
     page = web.get("/search").text
-    assert '<a class="btn" href="/me/edit">Edit this week</a>' in page
+    assert '<a class="btn" href="/me">My week</a>' in page
+    assert 'href="/me/tokens"' in page
     assert '<span class="tag">manager</span>' not in page
     assert 'href="/dashboard"' not in page
 

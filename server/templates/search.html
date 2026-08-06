@@ -19,7 +19,16 @@
 #}
 {% block title %}search — weekly report{% endblock %}
 {% block content %}
-{% if me.is_manager %}{% include "_adminbar.html" %}{% else %}{% include "_toolbar.html" %}{% endif %}
+{% include "_toolbar.html" %}
+
+<div class="deck">
+  {% if me.is_manager %}
+    <a class="crumb" href="/dashboard">&#8592; Dashboard</a>
+  {% else %}
+    <a class="crumb" href="/me">&#8592; My week</a>
+  {% endif %}
+  <span class="quiet">a literal substring, across every week file you may read</span>
+</div>
 
 <main class="wrap">
   <h1>Search</h1>

@@ -13,19 +13,34 @@
 {% block content %}
 {% include "_toolbar.html" %}
 
-<main class="wrap">
-  <div class="head-row">
-    <h1>{{ iso }}</h1>
-    <div class="week-nav">
-      <form method="get" action="/me/edit" class="inline">
-        <label for="iso">Week</label>
-        <input id="iso" name="iso" value="{{ iso }}" size="9" spellcheck="false">
-        <button class="btn" type="submit">Open</button>
-      </form>
-      <a class="btn" href="/report/{{ who }}/file/{{ iso }}" target="_blank">The file itself</a>
-    </div>
-  </div>
+<div class="deck">
+  <a class="crumb" href="/me">&#8592; My week</a>
+  <span class="mon">{{ iso }}</span>
 
+  {% if rail %}
+  <nav class="rail" aria-label="weeks on record">
+    {% if rail.earlier %}<span class="rail-more">+{{ rail.earlier }} earlier</span>{% endif %}
+    {% for chip in rail.slots %}
+      {% if chip.href %}
+        <a class="rail-chip{{ chip.cls }}" href="{{ chip.href }}" title="{{ chip.title }}">{{ chip.label }}</a>
+      {% else %}
+        <span class="rail-chip{{ chip.cls }}" title="{{ chip.title }}">{{ chip.label }}</span>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  <div class="deck-acts">
+    <form method="get" action="/me/edit" class="inline pick">
+      <label for="iso">Week</label>
+      <input id="iso" name="iso" value="{{ iso }}" size="9" spellcheck="false">
+      <button class="btn" type="submit">Open</button>
+    </form>
+    {% if draft %}<a class="btn" href="/report/{{ who }}/file/{{ iso }}" target="_blank">The file itself</a>{% endif %}
+  </div>
+</div>
+
+<main class="wrap">
   {% if banner %}<p class="bad" role="alert">{{ banner }}</p>{% endif %}
   {#
     week.py could not read the file. What is in the box below is a lossy decode of it — the server

@@ -2,12 +2,14 @@
 {#
   The shell every page of the reporter UI extends. One stylesheet, no framework, and no script
   except on the editor, which names its own. English only, like everything this system prints.
+  The favicon is a data URI because nothing on these pages is fetched from anywhere.
 #}
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}weekly report{% endblock %}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Crect%20width='16'%20height='16'%20fill='%23c8102e'/%3E%3Ctext%20x='8'%20y='12.5'%20font-family='monospace'%20font-size='11'%20font-weight='700'%20text-anchor='middle'%20fill='%23fff'%3Ew%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/wr.css">
 </head>
 <body class="{% block bodyclass %}page{% endblock %}">

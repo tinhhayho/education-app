@@ -27,6 +27,7 @@ not ask for it.
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
@@ -434,6 +435,68 @@ def _audit_query(page: dict[str, Any]) -> str:
 # --- your own week ----------------------------------------------------------------------------------
 
 
+# The rail never shows more slots than this. Enough to see the shape of a quarter at a glance;
+# the count of what came before is said in words beside it, never silently dropped.
+RAIL_SLOTS = 14
+
+
+def _rail(
+    weeks: list[dict[str, Any]], current: str, *, own: bool, who: str = ""
+) -> dict[str, Any] | None:
+    """A person's record as a strip of week slots, from their first file to the current week.
+
+    Presentation only — every fact in it is already on the page in words. A week with no file is
+    an empty slot, because a gap is a fact this tool names, not something a strip closes up. The
+    slots between two files come from the standard library's own ISO-week calendar
+    (`date.fromisocalendar`, which knows a 53-week year), never from guessing; anything this
+    cannot parse simply means no rail.
+    """
+    def monday(iso: str) -> date:
+        return date.fromisocalendar(int(iso[:4]), int(iso[6:8]), 1)
+
+    try:
+        filed = {str(w["iso"]) for w in weeks}
+        if not filed:
+            return None
+        start = min(monday(iso) for iso in filed)
+        end = max(monday(current), *(monday(iso) for iso in filed))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    total = (end - start).days // 7 + 1
+    earlier = max(0, total - RAIL_SLOTS)
+    day = start + timedelta(days=7 * earlier)
+
+    slots: list[dict[str, Any]] = []
+    prev_year: int | None = None
+    while day <= end:
+        year, week, _ = day.isocalendar()
+        iso = f"{year}-W{week:02d}"
+        has, now = iso in filed, iso == current
+        cls = ("" if has else " gap") + (" now" if now else "")
+        # The first chip and the first of each new year carry the year; the rest say W-only,
+        # because fourteen repetitions of the same year is noise wearing a number.
+        label = iso if prev_year != year else f"W{week:02d}"
+        prev_year = year
+
+        href: str | None = None
+        blank = False
+        if has:
+            title = f"{iso} — open it in the editor" if own else f"{iso} — the file itself"
+            href = f"/me/edit?iso={iso}" if own else f"/report/{who}/file/{iso}"
+            blank = not own
+        elif now:
+            title = f"{iso} — this week, nothing filed yet"
+            href = f"/me/edit?iso={iso}" if own else None
+        else:
+            title = f"{iso} — no file on record"
+        slots.append({
+            "iso": iso, "label": label, "cls": cls, "href": href, "blank": blank, "title": title,
+        })
+        day += timedelta(days=7)
+    return {"slots": slots, "earlier": earlier}
+
+
 @router.get("/me")
 def my_page(request: Request) -> Response:
     """The toolbar and the report, or — for somebody with no weeks at all — the three choices.
@@ -452,12 +515,14 @@ def my_page(request: Request) -> Response:
         return _page(request, "onboarding.html", _base(request, me))
     current = str(me["current_week"])
     return _page(request, "shell.html", _base(request, me) | {
+        "here": "me",
         "who": p.username,
         "title": me["name"],
         "own": True,
         "current": current,
         "has_current": any(w["iso"] == current for w in listing["weeks"]),
         "weeks": listing["weeks"],
+        "rail": _rail(listing["weeks"], current, own=True),
     })
 
 
@@ -473,15 +538,22 @@ def colleague_page(request: Request, who: str) -> Response:
     me = services.get_me(ctx, p)
     # The view gate, asked here so the shell is not drawn around a report this person may not read.
     # `/report/{who}` inside the frame asks it again — it is a URL of its own and is not protected
-    # by the page that happens to embed it.
-    services.list_weeks(ctx, p, who)
+    # by the page that happens to embed it. The listing it returns is the rail's material too.
+    listing = services.list_weeks(ctx, p, who)
     return _page(request, "shell.html", _base(request, me) | {
         "who": who,
         "title": _display_name(me, who),
         "own": False,
         "current": me["current_week"],
         "has_current": False,
-        "weeks": [],
+        "weeks": listing["weeks"],
+        "rail": _rail(listing["weeks"], str(me["current_week"]), own=False, who=who),
+        # The way back for whoever is reading: a manager came from the team, everybody else from
+        # their own week. Computed from the role, never from a Referer header — a bookmark has none.
+        "back": (
+            {"href": "/dashboard", "label": "Dashboard"} if p.is_manager
+            else {"href": "/me", "label": "My week"}
+        ),
     })
 
 
@@ -631,6 +703,9 @@ def edit(request: Request, iso: str = "", flash: str = "") -> Response:
     ctx = ctx_of(request)
     me = services.get_me(ctx, p)
     target = iso.strip() or str(me["current_week"])
+    rail = _rail(
+        services.list_weeks(ctx, p, p.username)["weeks"], str(me["current_week"]), own=True
+    )
 
     try:
         draft = services.read_draft(ctx, p, p.username, target)
@@ -638,6 +713,8 @@ def edit(request: Request, iso: str = "", flash: str = "") -> Response:
         if exc.code != "no_file":
             raise
         return _page(request, "edit.html", _base(request, me) | {
+            "here": "me",
+            "rail": rail,
             "who": p.username,
             "iso": target,
             "draft": None,
@@ -668,6 +745,8 @@ def edit(request: Request, iso: str = "", flash: str = "") -> Response:
     readonly = locked or bool(unreadable)
 
     return _page(request, "edit.html", _base(request, me) | {
+        "here": "me",
+        "rail": rail,
         "who": p.username,
         "iso": target,
         "draft": draft,

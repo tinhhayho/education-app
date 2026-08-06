@@ -1,9 +1,9 @@
 """The cached half of `/aggregate`: what is in it, what moves it, and what it must never hold.
 
 The page is two halves and the seam is the whole design. The BODY — findings, groups, lists,
-footer — is a function of the week being read, of every byte in `weeks/` and of the ACCOUNTS, and
-of nothing else, so it is cached under `cache/aggregate/{week}-{manifest}-{accounts}.html` and
-handed to whoever asks. The BAR carries the reader's name and their session's CSRF token, so it is
+footer — is a function of the week being read, of every byte in `weeks/`, of the ACCOUNTS, and of
+the template it is rendered with, and of nothing else, so it is cached under
+`cache/aggregate/{week}-{manifest}-{accounts}-{template}.html` and handed to whoever asks. The BAR carries the reader's name and their session's CSRF token, so it is
 drawn per request. Bake the bar into the cache and the second manager is handed the first one's
 token, and their sign-out is then refused by our own CSRF check.
 
@@ -77,12 +77,17 @@ def cached_names(ctx: services.Ctx) -> list[str]:
 
 
 def cache_key(ctx: services.Ctx) -> str:
-    """Everything the body is a function of, besides the week: `weeks/`, and the accounts.
+    """Everything the body is a function of, besides the week: `weeks/`, the accounts, and the
+    template the body is rendered with.
 
-    Written out here rather than imported from `services`, so that a change to either half has to
-    be made twice — once in the server and once in what a test expects the server to do.
+    Written out here rather than imported from `services`, so that a change to any of the three
+    has to be made twice — once in the server and once in what a test expects the server to do.
     """
-    return f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+    template = Path(services.__file__).resolve().parent / "templates" / "_aggregate_body.html"
+    return (
+        f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+        f"-{weekfs.sha256_bytes(template.read_bytes())[:8]}"
+    )
 
 
 def save(ctx: services.Ctx, principal, who: str, iso: str, content: bytes) -> dict:
@@ -123,16 +128,16 @@ def test_two_visits_to_the_page_render_it_once(boss_web: TestClient, renders):
 
 
 def test_the_cache_file_is_named_for_the_week_the_folder_and_the_accounts(team, boss):
-    """`{week}-{manifest}-{accounts}.html`, under `cache/aggregate/`. All three halves matter: the
-    week because two weeks are two pages, the manifest because a page is only good for the folder
-    it was built from, and the accounts because who exists and who is still active is on the page
-    and is nowhere in the folder."""
+    """`{week}-{manifest}-{accounts}-{template}.html`, under `cache/aggregate/`. Every part
+    matters: the week because two weeks are two pages, the manifest because a page is only good
+    for the folder it was built from, the accounts because who exists and who is still active is
+    on the page and is nowhere in the folder, and the template because the body is made with it."""
     body = services.aggregate_html(team, boss, W32)
     expected = Path("cache") / "aggregate" / f"{W32}-{cache_key(team)}.html"
 
     assert (team.data_dir / expected).is_file()
     assert (team.data_dir / expected).read_bytes() == body
-    assert len(expected.name) == len(f"{W32}-") + 16 + 1 + 16 + len(".html")
+    assert len(expected.name) == len(f"{W32}-") + 16 + 1 + 16 + 1 + 8 + len(".html")
 
     services.aggregate_html(team, boss, W31)
     assert len(cached_names(team)) == 2, "another week is another entry, not a replacement"
@@ -183,6 +188,27 @@ def test_a_file_appearing_for_somebody_else_moves_it_too(team, boss, renders, da
     assert renders == [W32, W32]
     assert b"Radio Stack" in after
     assert cached_names(team) == [f"{W32}-{cache_key(team)}.html"]
+
+
+def test_a_new_template_is_a_new_key_and_the_old_body_is_never_served(
+    team, boss, renders, monkeypatch
+):
+    """An upgrade that restyles the body must not keep serving the body it replaced.
+
+    That is the third part of the key: the template's fingerprint. It is monkeypatched here rather
+    than the file edited, because the template on disk is the repo's — what is being asserted is
+    the wiring, that a different fingerprint is a different key and a rebuild, with the same bytes
+    out the other side because nothing about the week or the folder moved.
+    """
+    before = services.aggregate_html(team, boss, W32)
+    assert renders == [W32]
+
+    monkeypatch.setattr(services, "_aggregate_template_digest", lambda: "f" * 64)
+    after = services.aggregate_html(team, boss, W32)
+
+    assert renders == [W32, W32], "a changed template is a cache miss, never a hit"
+    assert after == before, "same folder, same accounts — only the key moved"
+    assert any(name.endswith(f"-{'f' * 8}.html") for name in cached_names(team))
 
 
 # --- and what moves it with nothing written into weeks/ ------------------------------------------------

@@ -1,11 +1,71 @@
 {% extends "base.html" %}
 {#
-  Toolbar, then the report at full height. The frame's document is week.py's own page — its tabs,
-  its folding, its timeline, its stylesheet — and this page contributes nothing to the inside of it.
+  Band, deck, then the report at full height. The frame's document is week.py's own page — its
+  tabs, its folding, its timeline, its stylesheet — and this page contributes nothing to the
+  inside of it.
+
+  The deck is the page acting on the report the frame shows: whose it is, the way back for a
+  reader who came from somewhere, the actions that belong to it (and on a colleague's page the
+  ones that write are absent, not disabled), and the rail — the record as a strip of weeks, gaps
+  drawn as the empty slots they are.
 #}
 {% block title %}{{ title }} — weekly report{% endblock %}
 {% block bodyclass %}shell{% endblock %}
 {% block content %}
 {% include "_toolbar.html" %}
+
+<div class="deck">
+  {% if own %}
+    <span class="mon">{{ current }}</span>
+    {% if has_current %}
+      <span class="quiet">this week is on record — saving is filing</span>
+    {% else %}
+      <form class="inline" method="post" action="/start-week">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn go" type="submit">Start this week</button>
+      </form>
+    {% endif %}
+  {% else %}
+    <a class="crumb" href="{{ back.href }}">&#8592; {{ back.label }}</a>
+    <b>{{ title }}</b>
+    <span class="tag">read-only</span>
+  {% endif %}
+
+  {% if rail %}
+  <nav class="rail" aria-label="weeks on record">
+    {% if rail.earlier %}<span class="rail-more">+{{ rail.earlier }} earlier</span>{% endif %}
+    {% for chip in rail.slots %}
+      {% if chip.href %}
+        <a class="rail-chip{{ chip.cls }}" href="{{ chip.href }}"{% if chip.blank %} target="_blank" rel="noopener"{% endif %} title="{{ chip.title }}">{{ chip.label }}</a>
+      {% else %}
+        <span class="rail-chip{{ chip.cls }}" title="{{ chip.title }}">{{ chip.label }}</span>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  <div class="deck-acts">
+    {% if own %}
+      <a class="btn" href="/me/edit">Edit this week</a>
+      <a class="btn" href="/me/email" target="_blank" rel="noopener">Email text</a>
+      <a class="btn" href="/me/history.zip">Download history</a>
+    {% else %}
+      <a class="btn" href="/u/{{ who }}/email" target="_blank" rel="noopener">Email text</a>
+    {% endif %}
+
+    {% if me.visible|length > 1 %}
+      <form class="inline pick" method="get" action="/u">
+        <label for="pick">Read</label>
+        <select id="pick" name="who">
+          {% for person in me.visible %}
+            <option value="{{ person.username }}"{% if person.username == who %} selected{% endif %}>{{ person.display_name or person.username }}{% if person.self %} (you){% endif %}{% if not person.is_active %} — deactivated{% endif %}</option>
+          {% endfor %}
+        </select>
+        <button class="btn" type="submit">Open</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
 <iframe class="frame" src="/report/{{ who }}" title="{{ title }} — weekly report"></iframe>
 {% endblock %}

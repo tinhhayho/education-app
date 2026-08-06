@@ -1412,6 +1412,19 @@ _JINJA = jinja2.Environment(
 )
 
 
+def _aggregate_template_digest() -> str:
+    """A fingerprint of the body template, for the cache key.
+
+    The cache's contract is "from cache while nothing it says has changed", and the template is
+    one of the things the body is made OF: after an upgrade that restyles it, a key without this
+    would keep serving the old body until somebody's save happened to move the manifest. Read per
+    call — one small file — so a redeploy needs no cache ceremony at all.
+    """
+    return weekfs.sha256_bytes(
+        (Path(__file__).resolve().parent / "templates" / AGGREGATE_TEMPLATE).read_bytes()
+    )
+
+
 def aggregate_model(ctx: Ctx, principal: Principal, iso: str | None = None) -> dict[str, Any]:
     """The aggregate page as data. Manager-gated here, so the API and the page are refused by the
     same call with the same sentence. There is no MCP tool for it: managing the team is a job done
@@ -1423,9 +1436,9 @@ def aggregate_model(ctx: Ctx, principal: Principal, iso: str | None = None) -> d
 def aggregate_html(ctx: Ctx, principal: Principal, iso: str | None = None) -> bytes:
     """The rendered body of the aggregate page, from cache while nothing it says has changed.
 
-    Keyed by `{week}-{manifest}-{accounts}` — the week it is about, a hash of every byte in
-    `weeks/`, and a hash of the accounts. BOTH halves are needed and each one on its own is a page
-    that lies. The folder decides the tasks and the sentences; the accounts decide who is on "who
+    Keyed by `{week}-{manifest}-{accounts}-{template}` — the week it is about, a hash of every
+    byte in `weeks/`, a hash of the accounts, and a fingerprint of the template the body is
+    rendered with. The first two halves are needed and each one on its own is a page that lies. The folder decides the tasks and the sentences; the accounts decide who is on "who
     has no file", which of the two not-filed lists they are on, and which rows are marked
     deactivated. Deactivating somebody writes nothing into `weeks/`, so on the manifest alone the
     page kept calling them an active account with no file for this week — while `/api/aggregate`,
@@ -1444,7 +1457,10 @@ def aggregate_html(ctx: Ctx, principal: Principal, iso: str | None = None) -> by
     """
     _must_be_manager(principal)
     target = aggregate.resolve_target(ctx, iso)
-    key = f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+    key = (
+        f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+        f"-{_aggregate_template_digest()[:8]}"
+    )
     rel = Path("cache") / "aggregate" / f"{target}-{key}.html"
     cached = ctx.data_dir / rel
     try:

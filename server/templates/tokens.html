@@ -6,7 +6,17 @@
 #}
 {% block title %}API tokens — weekly report{% endblock %}
 {% block content %}
+{% set here = "tokens" %}
 {% include "_toolbar.html" %}
+
+<div class="deck">
+  {% if me.is_manager %}
+    <a class="crumb" href="/dashboard">&#8592; Dashboard</a>
+  {% else %}
+    <a class="crumb" href="/me">&#8592; My week</a>
+  {% endif %}
+  <span class="quiet">the keys a script or an assistant signs in with — each one is you</span>
+</div>
 
 <main class="wrap prose">
   <h1>API tokens</h1>

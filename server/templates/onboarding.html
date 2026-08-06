@@ -4,20 +4,18 @@
   page cannot render (there is nothing to render) and week.py's own refusal names a command nobody
   here has a terminal for.
 
-  The full toolbar is not drawn — every button on it would lead to a page about weeks that do not
-  exist yet.
+  The band is the ordinary one for the role — a manager who has never filed still has the team on
+  screen — and the deck names the week about to be started. What is NOT here is a deck full of
+  actions: every one of them would act on weeks that do not exist yet.
 #}
 {% block title %}your first week — weekly report{% endblock %}
 {% block content %}
-<header class="bar">
-  <div class="bar-who"><span class="mark">weekly</span><b>{{ me.name }}</b></div>
-  <nav class="bar-acts">
-    <form class="inline" method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn" type="submit">Sign out</button>
-    </form>
-  </nav>
-</header>
+{% include "_toolbar.html" %}
+
+<div class="deck">
+  <span class="mon">{{ me.current_week }}</span>
+  <span class="quiet">nothing on record yet — this page is where the record starts</span>
+</div>
 
 <main class="card wide">
   <h1>Nothing on record yet</h1>

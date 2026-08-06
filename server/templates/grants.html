@@ -15,6 +15,11 @@
 {% block content %}
 {% include "_adminbar.html" %}
 
+<div class="deck">
+  <a class="crumb" href="/dashboard">&#8592; Dashboard</a>
+  <span class="quiet">who may read whom — one direction, one pair, one decision at a time</span>
+</div>
+
 {% set live = grants | rejectattr("revoked_at") | list %}
 {% set gone = grants | selectattr("revoked_at") | list %}
 

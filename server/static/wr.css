@@ -1,8 +1,15 @@
 /* The chrome around week.py's page, and nothing that reaches inside it.
  *
  * The report lives in an iframe with its own stylesheet — this file cannot affect it and must not
- * try. What is styled here is the toolbar, the editor and the four plain pages, in the same warm
- * palette week.py renders in, so the frame does not look pasted onto something else.
+ * try. The document in the frame is a warm printed page; the chrome around it is the registry that
+ * holds such pages: a dark band of nav, a paper deck of context under it, and content set in the
+ * document's own grammar (uppercase label bands, hairline tables, one crimson accent). The two
+ * share a palette but not a role, so the frame reads as paper on a desk instead of a page pasted
+ * onto a paler copy of itself.
+ *
+ * One accent, the document's own crimson, and it means what it means inside the document: where
+ * you are, what is current, and bad news. Never decoration. No rounded corners, no shadows, no
+ * icons — the same prohibitions the page in the frame was built under.
  *
  * No framework, no build step, no fonts fetched from anywhere: this server is meant to run on a
  * network with no way out to the internet. */
@@ -16,8 +23,15 @@
   --paper-3: #f4f1ed;
   --line: #e3ded7;
   --line-2: #cdc6bc;
-  --red: #a3231b;
+  --accent: #c8102e;
+  --accent-ink: #a30d24;
+  --accent-wash: #fdeef1;
   --go: #1f5c3d;
+  --cover: #1c1b20;
+  --cover-2: #26252b;
+  --cover-line: #3a383f;
+  --cover-ink: #f4f1ed;
+  --cover-muted: #b5b0a6;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
@@ -30,108 +44,188 @@ body {
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-h1, h2, h3 { margin: 0; line-height: 1.2; color: var(--ink); font-weight: 750; letter-spacing: -.01em; }
-h1 { font-size: 26px; }
-h2 { font-size: 19px; margin-top: 26px; }
+h1, h2, h3 { margin: 0; line-height: 1.15; color: var(--ink); font-weight: 800; letter-spacing: -.015em; }
+h1 { font-size: 28px; }
 p { margin: 10px 0; }
 a { color: var(--ink); }
+a:hover { color: var(--accent-ink); }
 code, .mono, pre { font-family: var(--mono); }
 code { font-size: .92em; background: var(--paper-3); padding: 1px 4px; border: 1px solid var(--line); }
 
-/* --- the toolbar ------------------------------------------------------------------------- */
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.bar :focus-visible { outline-color: var(--cover-ink); }
+
+/* --- the band ------------------------------------------------------------------------------
+ *
+ * One dark header on every signed-in page, and the same one on every page a role can see, so
+ * nobody is ever somewhere the way back cannot be seen from. The 3px crimson line on top is the
+ * chrome's echo of the 10px bar the document in the frame draws for itself — thinner on purpose;
+ * the document stays the loudest thing on the desk. */
 
 .bar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 18px;
+  padding: 0 16px;
+  background: var(--cover);
+  border-top: 3px solid var(--accent);
+  color: var(--cover-ink);
+}
+.bar-who { display: flex; align-items: center; gap: 12px; padding: 9px 0; font-size: 15px; }
+.bar-who b { color: var(--cover-ink); font-weight: 700; white-space: nowrap; }
+.mark {
+  font-family: var(--mono); font-size: 12.5px; font-weight: 800;
+  letter-spacing: .18em; text-transform: uppercase;
+  color: var(--cover-ink); text-decoration: none;
+  border-bottom: 3px solid var(--accent); padding-bottom: 1px;
+}
+.mark:hover { color: #fff; }
+.tag {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; white-space: nowrap;
+  color: var(--cover-muted); border: 1px solid var(--cover-line); padding: 2px 7px;
+}
+.bar-acts { display: flex; flex-wrap: wrap; align-items: stretch; margin-left: auto; }
+
+/* Nav links in the band are flat text, not boxes: nine identical grey boxes in a row is the old
+ * look. One is lit — the page you are on — with the accent under it, the same device the document
+ * uses for its selected tab. */
+.bar .btn {
+  display: inline-flex; align-items: center;
+  font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+  padding: 12px 11px 9px; margin: 0;
+  background: none; border: 0; border-bottom: 3px solid transparent;
+  color: var(--cover-muted); cursor: pointer; text-decoration: none;
+  white-space: nowrap;
+}
+.bar .btn:hover { color: var(--cover-ink); background: var(--cover-2); }
+.bar .btn.on { color: #fff; border-bottom-color: var(--accent); font-weight: 700; }
+.bar form.inline { display: inline-flex; align-items: stretch; margin: 0; }
+
+/* --- the deck -----------------------------------------------------------------------------
+ *
+ * The paper strip under the band: where THIS page says what it is about and holds the actions
+ * that belong to it. The way back lives here too — a manager deep in somebody's history is one
+ * visible step from the team, always. */
+
+.deck {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
   padding: 9px 16px;
   background: var(--paper);
-  border-bottom: 2px solid var(--line-2);
+  border-bottom: 1px solid var(--line-2);
 }
-.bar-who { display: flex; align-items: baseline; gap: 10px; font-size: 17px; }
-.bar-who b { color: var(--ink); }
-.mark {
-  font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
-  color: var(--ink-3); text-decoration: none; border-bottom: 3px solid var(--red); padding-bottom: 1px;
+.deck-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.crumb {
+  font-size: 13.5px; font-weight: 700; color: var(--ink-2); text-decoration: none;
+  white-space: nowrap;
 }
-.tag {
-  font-size: 12px; text-transform: uppercase; letter-spacing: .09em;
-  color: var(--ink-3); border: 1px solid var(--line-2); padding: 1px 6px;
+.crumb:hover { color: var(--accent-ink); text-decoration: underline; }
+.deck b { color: var(--ink); }
+.mon {
+  font-family: var(--mono); font-size: 19px; font-weight: 800;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--ink);
+  white-space: nowrap;
 }
-.bar-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.inline { display: inline; margin: 0; }
+.deck .quiet { font-size: 13.5px; }
 .pick { display: inline-flex; align-items: center; gap: 6px; }
 .pick label { font-size: 13px; color: var(--ink-3); }
 
-.btn {
-  display: inline-block; font: inherit; font-size: 14.5px; line-height: 1.3;
-  padding: 6px 11px; background: var(--paper-2); color: var(--ink);
-  border: 1px solid var(--line-2); cursor: pointer; text-decoration: none;
+/* --- the week rail -------------------------------------------------------------------------
+ *
+ * A person's record as a strip of chips: one per week from their first file to now. A week with
+ * no file is a dashed, empty slot — a gap is a fact this tool names, so the rail draws it rather
+ * than closing it up. The current week carries the accent. Nothing here is a verdict; it is the
+ * shape of the record, readable at a glance. */
+
+.rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rail-chip {
+  font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 7px; border: 1px solid var(--line-2); border-bottom-width: 3px;
+  background: var(--paper); color: var(--ink-2); text-decoration: none; white-space: nowrap;
 }
-.btn:hover { background: var(--paper-3); }
-.btn.go { background: var(--go); border-color: var(--go); color: #fff; font-weight: 650; }
-.btn.go:hover { filter: brightness(1.12); }
+a.rail-chip:hover { background: var(--paper-3); color: var(--ink); }
+.rail-chip.gap { border-style: dashed; background: none; color: var(--ink-3); }
+.rail-chip.now { border-bottom-color: var(--accent); color: var(--ink); font-weight: 800; }
+.rail-chip.now.gap { border-color: var(--accent-ink); color: var(--accent-ink); border-bottom-width: 1px; }
+.rail-more { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+
+/* --- buttons and inputs -------------------------------------------------------------------- */
+
+.btn {
+  display: inline-block; font: inherit; font-size: 14px; font-weight: 650; line-height: 1.3;
+  padding: 6px 12px; background: var(--paper); color: var(--ink);
+  border: 1.5px solid var(--line-2); cursor: pointer; text-decoration: none;
+}
+.btn:hover { background: var(--paper-3); border-color: var(--ink-3); color: var(--ink); }
+.btn.go { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.btn.go:hover { background: var(--ink-2); border-color: var(--ink-2); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 
 select, input[type="text"], input[type="password"], input:not([type]) {
-  font: inherit; font-size: 14.5px; padding: 5px 7px;
-  border: 1px solid var(--line-2); background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 14px; padding: 6px 8px;
+  border: 1.5px solid var(--line-2); background: var(--paper); color: var(--ink);
 }
+select:hover, input:hover { border-color: var(--ink-3); }
 
-/* --- the framed report -------------------------------------------------------------------- */
+.inline { display: inline; margin: 0; }
 
-body.shell { display: flex; flex-direction: column; height: 100vh; }
-.frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--paper); }
+/* --- plain pages --------------------------------------------------------------------------- */
 
-/* --- plain pages ------------------------------------------------------------------------- */
-
-.wrap { max-width: 1100px; margin: 0 auto; padding: 22px 16px 64px; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 26px 20px 72px; }
 .prose { max-width: 88ch; }
-.lede { font-size: 17px; color: var(--ink-2); max-width: 82ch; }
+.lede { font-size: 16.5px; color: var(--ink-3); max-width: 84ch; margin-top: 8px; }
 .quiet { color: var(--ink-3); font-size: 14.5px; }
+
+/* Section headings wear the document's label grammar: a small uppercase band closed by a rule,
+ * so a page of them reads as a filing structure rather than as prose that grew tables. */
+h2 {
+  font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .09em;
+  color: var(--ink-3); margin-top: 40px; padding-bottom: 7px;
+  border-bottom: 2px solid var(--line-2);
+}
+h2 code { text-transform: none; letter-spacing: 0; font-size: 12px; }
+
 .note {
-  margin: 14px 0; padding: 9px 12px; background: var(--paper-3);
+  margin: 14px 0; padding: 10px 13px; background: var(--paper-3);
   border-left: 4px solid var(--line-2); font-size: 15px;
 }
 .bad {
-  margin: 14px 0; padding: 10px 12px; background: #fdf3f2;
-  border-left: 4px solid var(--red); color: #6d1712; max-width: 100ch;
+  margin: 14px 0; padding: 10px 13px; background: var(--accent-wash);
+  border-left: 4px solid var(--accent); color: var(--accent-ink); max-width: 100ch;
 }
-.card {
-  max-width: 640px; margin: 46px auto; padding: 26px 28px 30px;
-  background: var(--paper); border: 1px solid var(--line-2);
-}
-.card.wide { max-width: 900px; }
-body.mid { background: var(--paper-3); }
-.stack { display: flex; flex-direction: column; gap: 4px; margin: 18px 0 6px; }
-.stack label { font-size: 13.5px; color: var(--ink-3); margin-top: 8px; }
-.stack .btn { margin-top: 16px; align-self: flex-start; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
-.row label { font-size: 13.5px; color: var(--ink-3); }
+
 .head-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
 .week-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.week-nav label { font-size: 13.5px; color: var(--ink-3); }
+.week-nav label { font-size: 13px; color: var(--ink-3); }
 
-.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin-top: 20px; }
-.choice { padding: 16px 18px 18px; background: var(--paper); border: 1px solid var(--line-2); }
-.choice h2 { margin-top: 0; font-size: 17px; }
-.choice p { font-size: 15px; color: var(--ink-2); }
+.stack { display: flex; flex-direction: column; gap: 4px; margin: 18px 0 6px; }
+.stack label {
+  font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--ink-3); margin-top: 12px;
+}
+.stack .btn { margin-top: 18px; align-self: flex-start; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
+.row label {
+  font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--ink-3);
+}
 
-.grid { border-collapse: collapse; margin: 12px 0 18px; width: 100%; font-size: 15px; }
-.grid th, .grid td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
-.grid th { background: var(--paper-3); font-size: 13.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+/* --- tables --------------------------------------------------------------------------------
+ *
+ * The document's table rules: a filled header band, hairlines between rows, no vertical rules,
+ * figures tabular. A wide one scrolls inside its own box rather than pushing the page. */
+
+.grid { border-collapse: collapse; margin: 14px 0 20px; width: 100%; font-size: 14.5px; background: var(--paper); border: 1.5px solid var(--line-2); }
+.grid th, .grid td { padding: 8px 11px; text-align: left; vertical-align: top; border: 0; }
+.grid th {
+  background: var(--paper-3); font-size: 11.5px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3);
+  border-bottom: 2px solid var(--line-2);
+}
+.grid td { border-bottom: 1px solid var(--line); }
+.grid tbody tr:last-child td { border-bottom: 0; }
+.grid tbody tr:hover td { background: var(--paper-2); }
 .grid tr.off td { color: var(--ink-3); }
+.grid .mono { font-size: 13px; font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
-
-/* --- the manager's pages ------------------------------------------------------------------- */
-
-/* The current page in the manager's toolbar. A line under it, not a colour: this bar has no
- * status in it and a coloured button here would read as one. */
-.btn.on { border-bottom: 3px solid var(--red); font-weight: 650; }
-
-/* "yes" and "no" are the words, and they carry no verdict — a week that is still open is a week
- * nobody is late for. So they are weighted, never coloured red and green. */
-.board td.yes, .board td.no { font-weight: 650; }
-.board td.no { color: var(--ink-3); }
-.board .tag { margin-left: 6px; }
 
 .grid details summary { cursor: pointer; }
 .sentences { margin: 8px 0 4px; padding-left: 18px; }
@@ -141,72 +235,144 @@ body.mid { background: var(--paper-3); }
 .acts-cell .inline + .inline { margin-left: 6px; }
 
 /* The audit detail column: one long line per row, kept from stretching the table off the page. */
-.audit { font-size: 14px; }
+.audit { font-size: 13.5px; }
 .audit td.detail { max-width: 46ch; overflow-wrap: anywhere; }
 
 /* A search hit is a line out of somebody's file, shown as it is written. `pre-wrap` is not a
  * choice about looks: a continuation line in a week file is two-space indented, and an indent this
  * page collapsed would be the page quietly editing the record it is quoting. */
-.search { font-size: 14px; }
+.search { font-size: 13.5px; }
 .search td.line { max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .history { margin: 18px 0; }
 .history summary { cursor: pointer; color: var(--ink-3); font-size: 14.5px; }
 
 /* A refusal above the page it happened on, rather than instead of it. */
-.wrap-bad { max-width: 1100px; margin: 16px auto 0; }
+.wrap-bad { max-width: 1200px; margin: 16px auto 0; padding: 0 20px; }
 
-/* --- one week, everybody's, by domain -------------------------------------------------------
- *
- * One rule in the styling, and it is the same rule the page is built on: a domain is a GROUP and a
- * person is a row inside it. So the heading gets the line above it and the people under it are
- * plain — nothing here is weighted by who filed, how much, or how recently. There is no colour
- * that means anything, because nothing on this page is a verdict. */
+/* "yes" and "no" are the words, and they carry no verdict — a week that is still open is a week
+ * nobody is late for. So they are weighted, never coloured red and green. */
+.board td.yes, .board td.no { font-weight: 700; }
+.board td.no { color: var(--ink-3); }
+.board .tag { margin-left: 6px; color: var(--ink-3); border-color: var(--line-2); }
 
-.dom { margin: 30px 0 0; padding-top: 6px; border-top: 2px solid var(--line-2); }
-.dom > h2 { margin-top: 8px; }
-.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 16px 0 2px; }
-.who b { color: var(--ink); }
-.grid.tasks td { font-size: 14.5px; }
-.grid.tasks .quiet { font-size: 14px; }
-/* Blank effort. A word, not a dash and not a zero: nobody wrote it down (law 6). */
-.tbd { color: var(--ink-3); font-style: italic; }
-.asks { margin-top: 10px; }
-.facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 12px 0 0; padding: 0;
-         list-style: none; font-size: 14.5px; color: var(--ink-3); }
-.facts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* Tags outside the band sit on paper. */
+.deck .tag, .wrap .tag, .who .tag { color: var(--ink-3); border-color: var(--line-2); }
+
+/* --- cards: sign-in, refusals, first-day choices ------------------------------------------- */
+
+.card {
+  max-width: 620px; margin: 48px auto; padding: 26px 30px 32px;
+  background: var(--paper); border: 1.5px solid var(--line-2);
+  border-top: 10px solid var(--accent);
+}
+.card.wide { max-width: 940px; }
+.card .mark { color: var(--ink); border-bottom: 0; letter-spacing: .18em; }
+.card h1 { margin-top: 10px; }
+
+/* The sign-in page is the cover of the whole thing: the registry dark, one paper card, the
+ * document's own 10px crimson bar across its head. `border-top-color` is restated after the
+ * shorthand on purpose — a `border-color` alone would quietly paint over the accent bar. */
+body.mid { background: var(--cover); display: grid; place-items: center; min-height: 100vh; }
+body.mid .card { border-color: var(--cover-line); border-top-color: var(--accent); margin: 24px auto; width: min(440px, calc(100vw - 32px)); }
+
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 22px; }
+.choice { padding: 18px 20px 20px; background: var(--paper); border: 1.5px solid var(--line-2); display: flex; flex-direction: column; }
+.choice h2 { margin-top: 0; border-bottom: 0; padding-bottom: 0; font-size: 16px; text-transform: none; letter-spacing: -.01em; color: var(--ink); }
+.choice p { font-size: 14.5px; color: var(--ink-2); flex: 1 1 auto; }
+.choice .btn { align-self: flex-start; }
+
+/* --- the manual, and secrets shown once ---------------------------------------------------- */
 
 pre.manual {
-  padding: 14px 16px; background: var(--paper); border: 1px solid var(--line-2);
-  font-size: 14px; line-height: 1.5; overflow-x: auto; white-space: pre; color: var(--ink-2);
+  padding: 14px 16px; background: var(--paper); border: 1.5px solid var(--line-2);
+  font-size: 13.5px; line-height: 1.5; overflow-x: auto; white-space: pre; color: var(--ink-2);
 }
-.secret { margin: 18px 0; padding: 4px 16px 12px; border: 2px solid var(--go); background: var(--paper); }
-.secret h2 { margin-top: 14px; color: var(--go); }
-.secret pre.manual { user-select: all; font-size: 15px; }
+.secret { margin: 20px 0; padding: 4px 18px 14px; border: 2px solid var(--ink); background: var(--paper); }
+.secret h2 { margin-top: 16px; border-bottom: 0; color: var(--accent-ink); }
+.secret pre.manual { user-select: all; font-size: 15px; border-style: dashed; }
 
-/* --- the editor -------------------------------------------------------------------------- */
+/* --- the framed report --------------------------------------------------------------------- */
 
-#editor { margin-top: 12px; }
+body.shell { display: flex; flex-direction: column; height: 100vh; }
+.frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--paper); }
+
+/* --- the editor ---------------------------------------------------------------------------- */
+
+#editor { margin-top: 14px; }
 #content {
   display: block; width: 100%; min-height: 62vh; padding: 12px 14px;
-  font-family: var(--mono); font-size: 14px; line-height: 1.5;
+  font-family: var(--mono); font-size: 13.5px; line-height: 1.55;
   color: var(--ink); background: var(--paper);
-  border: 1px solid var(--line-2); resize: vertical; tab-size: 2;
+  border: 1.5px solid var(--line-2); resize: vertical; tab-size: 2;
   white-space: pre; overflow-wrap: normal; overflow-x: auto;
 }
+#content:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
 #content[readonly] { background: var(--paper-3); color: var(--ink-2); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.acts-meta { font-family: var(--mono); font-size: 13px; color: var(--ink-3); margin-left: auto; }
+.acts-meta { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); margin-left: auto; }
 
 .panel {
   margin-top: 16px; padding: 12px 16px 16px;
-  background: var(--paper); border: 1px solid var(--line-2);
+  background: var(--paper); border: 1.5px solid var(--line-2);
 }
-.panel h3 { margin-top: 14px; font-size: 15px; }
+.panel h3 {
+  margin-top: 14px; font-size: 12px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3);
+}
 .panel ul { margin: 6px 0 0; padding-left: 20px; }
-.panel li { font-family: var(--mono); font-size: 13.5px; line-height: 1.5; margin: 4px 0; white-space: pre-wrap; }
+.panel li { font-family: var(--mono); font-size: 13px; line-height: 1.5; margin: 4px 0; white-space: pre-wrap; }
 .panel p { margin: 6px 0; }
 .panel .head { font-weight: 700; color: var(--ink); }
 .panel .ok { color: var(--go); }
-.panel .bad { background: none; border: 0; padding: 0; color: var(--red); }
+.panel .bad { background: none; border: 0; padding: 0; color: var(--accent-ink); }
 .panel .warn { color: var(--ink-2); }
+
+/* --- one week, everybody's, by domain ------------------------------------------------------
+ *
+ * One rule in the styling, and it is the same rule the page is built on: a domain is a GROUP and
+ * a person is a row inside it. The heading gets the document's band treatment and the people
+ * under it are plain — nothing here is weighted by who filed, how much, or how recently. There
+ * is no colour that means anything, because nothing on this page is a verdict. */
+
+.dom { margin: 34px 0 0; border: 1.5px solid var(--line-2); background: var(--paper); }
+.dom > h2 {
+  margin: 0; padding: 9px 16px; font-size: 15px; text-transform: none; letter-spacing: -.01em;
+  color: var(--ink); background: var(--paper-3); border-bottom: 2px solid var(--line-2);
+}
+.dom > * { margin-left: 16px; margin-right: 16px; }
+.dom > h2 { margin-left: 0; margin-right: 0; }
+.dom > *:last-child { margin-bottom: 16px; }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 18px; }
+.who b { color: var(--ink); }
+.grid.tasks td { font-size: 14px; }
+.grid.tasks .quiet { font-size: 13.5px; }
+/* Blank effort. A word, not a dash and not a zero: nobody wrote it down (law 6). */
+.tbd { color: var(--ink-3); font-style: italic; }
+.asks { margin-top: 10px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 14px 0 0; padding: 12px 0 0;
+         list-style: none; font-size: 14px; color: var(--ink-3); border-top: 2px solid var(--line-2); }
+.facts b { color: var(--ink); font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 15px; }
+
+/* --- small screens, print, motion ---------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .bar { padding: 0 10px; }
+  .bar-acts { margin-left: 0; }
+  .deck, .wrap { padding-left: 12px; padding-right: 12px; }
+  .deck-acts { margin-left: 0; }
+  .acts-meta { margin-left: 0; width: 100%; }
+  /* A wide table scrolls inside its own box; the page itself never scrolls sideways. */
+  .grid { display: block; overflow-x: auto; }
+}
+
+@media print {
+  .bar, .deck, .btn, .crumb { display: none !important; }
+  body { background: #fff; }
+  .wrap { max-width: none; padding: 0; }
+  .grid tbody tr:hover td { background: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .bar .btn, .rail-chip, a { transition: background-color .12s ease, color .12s ease, border-color .12s ease; }
+}

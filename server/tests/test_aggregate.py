@@ -612,12 +612,17 @@ def cached_names(ctx: services.Ctx) -> list[str]:
 
 
 def cache_key(ctx: services.Ctx) -> str:
-    """The two halves of what this body is a function of: `weeks/`, and the accounts.
+    """What this body is a function of, besides the week: `weeks/`, the accounts, and the
+    template it is rendered with.
 
-    Spelled out here rather than imported from `services`, so that a change to either half has to
-    be made twice — once in the server and once in what a test expects the server to do.
+    Spelled out here rather than imported from `services`, so that a change to any of the three
+    has to be made twice — once in the server and once in what a test expects the server to do.
     """
-    return f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+    template = Path(services.__file__).resolve().parent / "templates" / "_aggregate_body.html"
+    return (
+        f"{weekfs.manifest(ctx.data_dir)[:16]}-{aggregate.accounts_digest(ctx)[:16]}"
+        f"-{weekfs.sha256_bytes(template.read_bytes())[:8]}"
+    )
 
 
 def test_the_body_is_cached_by_the_week_and_the_state_of_weeks(team, boss, data_dir):

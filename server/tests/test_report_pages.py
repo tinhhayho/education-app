@@ -204,7 +204,7 @@ def test_a_colleagues_page_frames_theirs_and_writes_nothing(
     assert "read-only" in page
     assert "Edit this week" not in page
     assert "/start-week" not in page
-    assert '<a class="btn" href="/u/hoa/email">Email text</a>' in page
+    assert '<a class="btn" href="/u/hoa/email" target="_blank" rel="noopener">Email text</a>' in page
 
 
 # --- may I read this person -------------------------------------------------------------------------

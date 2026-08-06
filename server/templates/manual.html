@@ -9,7 +9,18 @@
 #}
 {% block title %}the form — weekly report{% endblock %}
 {% block content %}
+{% set here = "manual" %}
 {% include "_toolbar.html" %}
+
+<div class="deck">
+  {% if me.is_manager %}
+    <a class="crumb" href="/dashboard">&#8592; Dashboard</a>
+  {% else %}
+    <a class="crumb" href="/me">&#8592; My week</a>
+  {% endif %}
+  <span class="mon">{{ manual.iso }}</span>
+  <span class="quiet">the form, as week.py prints it on your next one</span>
+</div>
 
 <main class="wrap prose">
   <h1>The form</h1>

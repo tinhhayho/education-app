@@ -1,58 +1,36 @@
 {#
-  The toolbar. It sits OUTSIDE the iframe on every page that has one, and that is not a layout
-  preference: the report inside the frame is week.py's page, handed over byte for byte, and
-  anything of ours inside it would be an edit to a file that is rebuilt on every write.
+  The band on the personal pages. It sits OUTSIDE the iframe on every page that has one, and that
+  is not a layout preference: the report inside the frame is week.py's page, handed over byte for
+  byte, and anything of ours inside it would be an edit to a file that is rebuilt on every write.
 
-  Two shapes, one template. `own` is true on your own pages and false on a colleague's, where
-  nothing that writes is drawn at all — not disabled, absent. Defaults are set for the pages that
-  are always your own (the manual, the tokens page) so they do not have to pass every flag.
+  One band per ROLE, not per page. A manager gets the manager's band here too — the whole of it,
+  by inclusion — because the day they open their own report is not a day the way back to the team
+  should be missing. Everybody else gets the four personal pages and the way out.
+
+  What is NOT here any more: the buttons that act on a report (Edit, Start, Email, Download, the
+  colleague picker). Those belong to the page about the report, and they live on its deck —
+  shell.html and edit.html — beside the thing they act on. A bar that navigates and a deck that
+  acts, and neither does the other's job.
 #}
+{% if me.is_manager %}
+  {% include "_adminbar.html" %}
+{% else %}
 <header class="bar">
   <div class="bar-who">
     <a class="mark" href="/me" title="Your week">weekly</a>
-    <b>{{ title|default(me.name) }}</b>
-    {% if not own|default(true) %}<span class="tag">read-only</span>{% endif %}
+    <b>{{ me.name }}</b>
   </div>
   <nav class="bar-acts">
-    {% if own|default(true) %}
-      <a class="btn" href="/me/edit">Edit this week</a>
-      {% if not has_current|default(true) %}
-        <form class="inline" method="post" action="/start-week">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="btn go" type="submit">Start this week</button>
-        </form>
-      {% endif %}
-      <a class="btn" href="/me/email">Email text</a>
-      <a class="btn" href="/me/history.zip">Download history</a>
-      <a class="btn" href="/manual">Manual</a>
-      <a class="btn" href="/me/tokens">API tokens</a>
-    {% else %}
-      <a class="btn" href="/u/{{ who }}/email">Email text</a>
-      <a class="btn" href="/me">My week</a>
-    {% endif %}
-
-    {#
-      Outside the two shapes, because it belongs to both: searching is reading, it writes nothing,
-      and what it reads is every week file this person may read — their own on their own page, and
-      their own plus the colleague's when they are looking at somebody else's.
-    #}
-    <a class="btn" href="/search">Search</a>
-
-    {% if me.visible|length > 1 %}
-      <form class="inline pick" method="get" action="/u">
-        <label for="pick">Read</label>
-        <select id="pick" name="who">
-          {% for person in me.visible %}
-            <option value="{{ person.username }}"{% if person.username == who|default(me.username) %} selected{% endif %}>{{ person.display_name or person.username }}{% if person.self %} (you){% endif %}{% if not person.is_active %} — deactivated{% endif %}</option>
-          {% endfor %}
-        </select>
-        <button class="btn" type="submit">Open</button>
-      </form>
-    {% endif %}
-
+    <a class="btn{% if here|default("") == 'me' %} on{% endif %}" href="/me">My week</a>
+    <a class="btn{% if here|default("") == 'manual' %} on{% endif %}" href="/manual">Manual</a>
+    <a class="btn{% if here|default("") == 'search' %} on{% endif %}" href="/search">Search</a>
+    <a class="btn{% if here|default("") == 'tokens' %} on{% endif %}" href="/me/tokens">API tokens</a>
     <form class="inline" method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn" type="submit">Sign out</button>
     </form>
   </nav>
 </header>
+
+{% if refusal %}<p class="bad wrap-bad" role="alert">{{ refusal }}</p>{% endif %}
+{% endif %}

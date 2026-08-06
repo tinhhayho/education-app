@@ -194,7 +194,7 @@ def test_a_colleagues_page_is_read_only(
     assert "read-only" in page
     assert "Edit this week" not in page
     assert "/start-week" not in page
-    assert '<a class="btn" href="/u/hoa/email">Email text</a>' in page
+    assert '<a class="btn" href="/u/hoa/email" target="_blank" rel="noopener">Email text</a>' in page
 
 
 def test_reading_a_colleague_without_a_grant_is_the_refusal_in_words(

@@ -14,5 +14,11 @@
 {% block title %}the team by domain — weekly report{% endblock %}
 {% block content %}
 {% include "_adminbar.html" %}
+
+<div class="deck">
+  <a class="crumb" href="/dashboard">&#8592; Dashboard</a>
+  <span class="quiet">one week across everybody, grouped by the domain heading exactly as typed</span>
+</div>
+
 {{ sections|safe }}
 {% endblock %}
