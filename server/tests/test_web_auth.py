@@ -17,11 +17,14 @@ Four things are settled here and nowhere else.
 """
 from __future__ import annotations
 
+import inspect
 import re
 import sqlite3
 import time
 from html.parser import HTMLParser
 
+import anyio
+import httpx
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
@@ -367,3 +370,120 @@ def test_the_colleague_picker_cannot_be_made_to_write_a_header(web: TestClient):
     # And it stays on this origin: a name is a path segment, never a host.
     assert response.headers["location"].startswith("/u/")
     assert not response.headers["location"].startswith("//")
+
+
+# --- the second it costs must cost the SERVER nothing -----------------------------------------------
+
+
+def test_wrong_passwords_in_flight_do_not_queue_every_other_request(app, cfg):
+    """The deliberate second on a failed login must not hold a worker thread while it passes.
+
+    This is the shape of the bug it exists to prevent. Every other route in this server runs on
+    anyio's default threadpool — sync handlers directly, async ones by handing off — and that pool
+    has 40 tokens. When `login` was a sync `def`, its `time.sleep(1)` held one of them for the
+    whole second, so forty concurrent wrong passwords, which need no account and no cookie, queued
+    every request in the process behind them. `/healthz` is the one that shows it: the container's
+    healthcheck reads it, and a server that answers nothing looks dead rather than busy.
+
+    Measured with the limiter turned down to 2 instead of the deployed 40, so three attackers
+    saturate it and the test costs one second rather than forty. The constant is the only thing
+    scaled; the arithmetic from 2 to 40 is arithmetic.
+    """
+    async def scenario() -> tuple[float, int]:
+        limiter = anyio.to_thread.current_default_thread_limiter()
+        was = limiter.total_tokens
+        limiter.total_tokens = 2
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                async with app.router.lifespan_context(app):
+                    async def wrong() -> None:
+                        await c.post("/login", data={"username": "nobody", "password": "no"})
+
+                    async with anyio.create_task_group() as tg:
+                        for _ in range(3):
+                            tg.start_soon(wrong)
+                        # Long enough that all three are certainly inside their second.
+                        await anyio.sleep(0.25)
+                        start = time.perf_counter()
+                        health = await c.get("/healthz")
+                        return time.perf_counter() - start, health.status_code
+        finally:
+            limiter.total_tokens = was
+
+    elapsed, status = anyio.run(scenario)
+    assert status == 200
+    # It costs milliseconds when the pool is free. Half a second is far below the ~0.9s this
+    # measured before the fix and far above anything a healthy answer takes.
+    assert elapsed < 0.5, f"/healthz queued for {elapsed:.3f}s behind three wrong passwords"
+
+
+def test_the_login_handler_is_the_kind_that_holds_no_thread():
+    """The property above, asserted structurally as well, because the timing test can only fail
+    once the damage is already possible and this one fails the moment somebody writes `def`."""
+    assert inspect.iscoroutinefunction(webroutes.login), (
+        "POST /login must be async: a sync handler puts its deliberate second on a worker thread, "
+        "and every route in this server draws on the same pool of forty"
+    )
+
+
+# --- a sign-in another site submitted ---------------------------------------------------------------
+
+
+def test_a_sign_in_posted_by_another_site_is_refused_before_the_password_is_looked_at(
+    client: TestClient, conn: sqlite3.Connection, reporter
+):
+    """Login CSRF, and it is not the harmless kind.
+
+    A hostile page auto-submits the ATTACKER's credentials to this server. The victim's browser
+    quietly swaps sessions, and the week they write next goes into the attacker's file under the
+    attacker's name — the report is stolen at the moment it is typed. `POST /login` is the one
+    write that cannot carry a CSRF token, because a token belongs to a session and there is not one
+    yet, so the defence is the `Origin` header a browser attaches by itself.
+    """
+    response = client.post(
+        "/login",
+        data={"username": WHO, "password": "nora-password"},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert response.status_code == 403
+    assert errors.cross_site_login().text in shown(response)
+    assert auth.SESSION_COOKIE not in response.cookies
+    assert conn.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+    # And the password was never checked: no login row of any kind was written.
+    assert conn.execute(
+        "SELECT count(*) FROM audit WHERE action IN ('login', 'login_failed')"
+    ).fetchone()[0] == 0
+
+
+def test_the_servers_own_sign_in_page_still_works(client: TestClient, conn: sqlite3.Connection, reporter):
+    """The same header, saying this origin. This is the ordinary browser case and it must pass."""
+    response = client.post(
+        "/login",
+        data={"username": WHO, "password": "nora-password"},
+        headers={"Origin": "http://testserver", "Host": "testserver"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert conn.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
+
+
+def test_a_request_with_no_origin_at_all_is_allowed(client: TestClient, reporter):
+    """Not a hole. Browsers send `Origin` on every POST, so a request without one did not come from
+    a page — and CSRF is an attack that needs a page. curl, a provisioning script and this test
+    suite have no origin to state."""
+    assert client.post(
+        "/login", data={"username": WHO, "password": "nora-password"}, follow_redirects=False
+    ).status_code == 303
+
+
+def test_an_origin_of_null_is_not_treated_as_matching(client: TestClient, conn, reporter):
+    """A sandboxed iframe sends `Origin: null`. It has no netloc, and nothing must compare equal to
+    it — least of all an empty Host."""
+    response = client.post(
+        "/login",
+        data={"username": WHO, "password": "nora-password"},
+        headers={"Origin": "null"},
+    )
+    assert response.status_code == 403
+    assert conn.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0

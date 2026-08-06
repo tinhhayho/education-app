@@ -157,7 +157,12 @@ done
 if [ -n "$ADMIN" ]; then
     PASSWORD="$(docker exec "$NAME" python -c 'import secrets; print(secrets.token_urlsafe(12))')"
     set +e
-    INIT_OUT="$(docker exec "$NAME" python -m server.cli init-admin "$ADMIN" --password "$PASSWORD" 2>&1)"
+    # Down a pipe, never as an argument. An argument is public while the process runs: every
+    # account on this host can read /proc/<pid>/cmdline, `ps` prints it, the shell writes it to a
+    # history file, and `docker inspect` keeps it for the life of the container. This script used
+    # to pass --password and that is how the password of the very first manager leaked.
+    INIT_OUT="$(printf '%s\n' "$PASSWORD" \
+        | docker exec -i "$NAME" python -m server.cli init-admin "$ADMIN" --password-stdin 2>&1)"
     INIT_RC=$?
     set -e
     if [ $INIT_RC -eq 0 ]; then

@@ -313,6 +313,23 @@ def revoke_token(conn: sqlite3.Connection, token_id: int) -> None:
         )
 
 
+def revoke_all_tokens(conn: sqlite3.Connection, user_id: int) -> int:
+    """Revoke every live token this account has. Returns how many there were.
+
+    What deactivation calls, and the reason it has to. A token was only ever GATED by `is_active`
+    — `lookup_token` refuses one belonging to a deactivated account — which reads like containment
+    and is not: the row stayed live, so reactivating the account a month later re-armed every
+    token it had, including the one that leaked and was the reason for turning it off. Revoking is
+    a fact with a date on it and it does not come back.
+    """
+    with db.writing(conn):
+        cur = conn.execute(
+            "UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+            (db.utcnow(), user_id),
+        )
+    return int(cur.rowcount or 0)
+
+
 def lookup_token(conn: sqlite3.Connection, secret: str) -> sqlite3.Row | None:
     """The user this bearer token belongs to, or None. Touches `last_used_at`.
 
@@ -538,7 +555,14 @@ async def require_csrf(request: Request) -> Principal:
     session = getattr(request.state, "session", None)
     want = "" if session is None else str(session["csrf"] or "")
     got = await _submitted_csrf(request)
-    if not want or not got or not hmac.compare_digest(got, want):
+    # Encoded before the comparison, not merely compared. `hmac.compare_digest` refuses two `str`
+    # arguments unless both are pure ASCII, and it refuses them by raising TypeError — so a cross-
+    # site form carrying one non-ASCII character in the token turned this check, the thing that
+    # exists to refuse that form, into an unhandled 500. It still refused the write, but it
+    # answered "Internal Server Error" instead of the sentence errors.py promises, and a security
+    # control that crashes is one nobody can tell from a broken one. UTF-8 both sides and the
+    # comparison stays constant-time over bytes.
+    if not want or not got or not hmac.compare_digest(got.encode("utf-8"), want.encode("utf-8")):
         raise errors.csrf_missing()
     return principal
 

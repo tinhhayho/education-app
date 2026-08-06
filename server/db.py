@@ -44,6 +44,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+# For FILE_MODE only. weekfs imports gitstore and config and nothing else in this package, so
+# there is no cycle back to here.
+from . import weekfs
+
 DB_RELPATH = Path("db") / "weekly.sqlite3"
 
 # Bumped when a migration is added below. Stored in settings, and the only thing `migrate` reads
@@ -134,6 +138,21 @@ def open_db(data_dir: str | Path) -> sqlite3.Connection:
             f"means the data directory is on a filesystem that cannot do shared memory, such as "
             f"an NFS mount. Put the data directory on local storage."
         )
+
+    # This file holds scrypt password records, every live session id and the CSRF token beside it.
+    # A session id is a bearer credential — whoever reads it is that person until it expires — so
+    # a world-readable database is every account on this machine holding a manager's session.
+    #
+    # `weekfs.bootstrap` sets a umask that covers this and the WAL and shm files SQLite opens
+    # beside it, and `weekfs.harden` repairs a directory that predates that. This is the third
+    # lock on the same door, for the one path that reaches a database without either: a test, a
+    # tool, or a caller that opened the file directly. Failures are ignored on purpose — a
+    # filesystem with no modes to set (a mounted share) must not stop the server, and on such a
+    # filesystem there was nothing here to protect the file with anyway.
+    try:
+        path.chmod(weekfs.FILE_MODE)
+    except OSError:
+        pass
     return conn
 
 

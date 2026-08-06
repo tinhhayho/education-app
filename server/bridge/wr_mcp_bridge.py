@@ -15,20 +15,30 @@ for ever.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import urllib.error
 import urllib.request
 
 HELP = """\
-usage: wr_mcp_bridge.py URL --token SECRET [--timeout SECONDS]
+usage: wr_mcp_bridge.py URL [--token-file PATH] [--timeout SECONDS]
 
 Bridges an MCP client that speaks stdio to a weekly-report server that speaks streamable HTTP.
 
-  URL         the /mcp endpoint, e.g. http://weekly.lan:8383/mcp
-  --token     a bearer token from your own /me/tokens page on that server. It is shown once,
-              when it is created; if you did not keep it, make another one and revoke the old.
-  --timeout   seconds to wait for one HTTP response (default 60).
+  URL           the /mcp endpoint, e.g. http://weekly.lan:8383/mcp
+  --token-file  a file whose first line is a bearer token from your own /me/tokens page on that
+                server. Keep it mode 600: a token IS the account it belongs to.
+  --timeout     seconds to wait for one HTTP response (default 60).
+
+The token can also come from the environment, which is usually easier to configure:
+
+  WR_MCP_TOKEN        the token itself
+  WR_MCP_TOKEN_FILE   a file holding it, same as --token-file
+
+There is a --token flag as well and you should not use it. An argument is visible to every account
+on the machine for as long as the process runs, in `ps` and in /proc/<pid>/cmdline. Passing one
+prints a warning and works, so that an agent configured before this existed keeps running.
 
 The server is STATELESS: every message is its own POST, there is no session to keep alive, and
 there is no GET listening stream — so this bridge never opens one. Nothing is delivered to the
@@ -43,7 +53,8 @@ Codex speaks stdio, and this is what it wants in ~/.codex/config.toml:
 
   [mcp_servers.weekly-report]
   command = "/usr/bin/python3"
-  args = ["/path/to/wr_mcp_bridge.py", "http://weekly.lan:8383/mcp", "--token", "wr_..."]
+  args = ["/path/to/wr_mcp_bridge.py", "http://weekly.lan:8383/mcp"]
+  env = { WR_MCP_TOKEN = "wr_..." }
 
 Everything you do through it is written down under the name that token belongs to.
 """
@@ -51,6 +62,19 @@ Everything you do through it is written down under the name that token belongs t
 ACCEPT = "application/json, text/event-stream"
 PARSE_ERROR = -32700
 TRANSPORT_ERROR = -32000
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Turn every redirect into the error it is here, rather than following it with the token."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        raise urllib.error.HTTPError(
+            req.full_url, code,
+            f"the server redirected to {newurl!r}. This bridge does not follow redirects, because "
+            f"following one would send your token to whatever host answered. Point --url straight "
+            f"at the MCP endpoint.",
+            headers, fp,
+        )
 
 
 class Bridge:
@@ -63,7 +87,16 @@ class Bridge:
         # An opener with an EMPTY ProxyHandler. urllib reads $http_proxy by default, and a laptop
         # configured for a corporate proxy would send a LAN request out to it and get back
         # somebody else's 403.
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        #
+        # And with NO redirect handler, which is the second half of the same idea. urllib follows a
+        # 3xx by default and re-sends every header it was given, so one `302 Location:
+        # http://elsewhere/` — from a typo'd URL, a captive portal, or a server somebody replaced —
+        # would hand this token to another host and then feed that host's JSON-RPC back to the
+        # agent as if the real server had answered it. The MCP endpoint is one fixed URL that the
+        # person running this typed; there is no legitimate redirect for it to follow.
+        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirects()
+        )
         self.out = threading.Lock()
         # Captured from the initialize response and echoed on every later request, when the server
         # sends them. This one is stateless and sends neither; a future one might.
@@ -176,7 +209,15 @@ class Bridge:
         where = f"HTTP {status}" if status is not None else "no answer"
         message = f"{where} from {self.url}: {said}"
         if status in (401, 403):
-            message += " — check --token"
+            message += " — check the token"
+        if status is not None and 300 <= status < 400:
+            # A redirect that was refused rather than followed (see _NoRedirects). The body is
+            # empty here, so without this the agent is told "HTTP 302" and nothing else — and the
+            # one thing its owner needs to know is that this was a decision, not a failure.
+            message += (
+                " — this bridge does not follow redirects, because following one would send your "
+                "token to whatever host answered. Point the URL at the MCP endpoint itself."
+            )
         self.emit(_error(request_id, TRANSPORT_ERROR, message))
 
 
@@ -188,20 +229,49 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         sys.stdout.write(HELP)
         return 0
-    url, token, timeout = argv[0], "", 60.0
+    # The environment first, because a token given as an ARGUMENT is public: every account on this
+    # machine can read /proc/<pid>/cmdline while the bridge runs, `ps` prints it, and the agent
+    # config that launched it usually lives in a file somebody syncs. A token is the whole account
+    # — anything its owner can do, it can do — so the two private ways come first and --token is
+    # kept only because an agent config that already uses it must not break today.
+    url, timeout = argv[0], 60.0
+    token = os.environ.get("WR_MCP_TOKEN", "")
+    token_file = os.environ.get("WR_MCP_TOKEN_FILE", "")
+    on_argv = False
     rest = argv[1:]
     while rest:
         flag = rest.pop(0)
         if flag == "--token" and rest:
-            token = rest.pop(0)
+            token, on_argv = rest.pop(0), True
+        elif flag == "--token-file" and rest:
+            token_file = rest.pop(0)
         elif flag == "--timeout" and rest:
             timeout = float(rest.pop(0))
         else:
             sys.stderr.write(f"wr_mcp_bridge: unexpected argument {flag!r}\n\n{HELP}")
             return 2
+
+    if token_file:
+        try:
+            # One line: a file written with `>` ends in a newline that is not part of the token.
+            token = open(token_file, encoding="utf-8").readline().strip()
+        except OSError as exc:
+            sys.stderr.write(f"wr_mcp_bridge: cannot read the token file {token_file}: {exc}\n")
+            return 2
     if not token:
-        sys.stderr.write("wr_mcp_bridge: --token is required (make one on /me/tokens)\n")
+        sys.stderr.write(
+            "wr_mcp_bridge: no token. Set WR_MCP_TOKEN, or WR_MCP_TOKEN_FILE / --token-file to a "
+            "file holding one (make one on /me/tokens).\n"
+        )
         return 2
+    if on_argv:
+        # Not a refusal: somebody's agent is configured this way today and breaking it at the point
+        # of use helps nobody. A line on stderr, once, where the person who wrote that config will
+        # see it the next time they look at why their agent is not answering.
+        sys.stderr.write(
+            "wr_mcp_bridge: warning — a token passed as --token is visible to every account on "
+            "this machine in the process list. Use WR_MCP_TOKEN or --token-file instead.\n"
+        )
 
     bridge = Bridge(url, token, timeout)
     threads: list[threading.Thread] = []

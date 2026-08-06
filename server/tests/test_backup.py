@@ -440,7 +440,12 @@ def test_every_unit_passes_systemd_analyze_verify(scratch: Path):
     """
     staged = scratch / "units"
     staged.mkdir()
-    for unit in sorted(DEPLOY.iterdir()):
+    # `deploy/` holds the deployment script as well as the units, and systemd-analyze has nothing
+    # to say about a shell script. The suffixes are the filter, so a unit added later is picked up
+    # by this the day it appears and anything else beside it is left alone.
+    units = [p for p in sorted(DEPLOY.iterdir()) if p.suffix in (".service", ".timer")]
+    assert units, "deploy/ has no systemd units in it any more"
+    for unit in units:
         staged.joinpath(unit.name).write_text(
             unit.read_text(encoding="utf-8").replace(
                 "/opt/weekly-report/server/.venv/bin/python", sys.executable

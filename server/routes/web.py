@@ -26,15 +26,16 @@ not ask for it.
 """
 from __future__ import annotations
 
-import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
+import anyio
 from fastapi import APIRouter, Depends, Form, Header, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from .. import audit, auth, clock, errors, services
 from ..auth import Principal
@@ -56,6 +57,10 @@ WRITES = [Depends(auth.require_csrf)]
 # once it has read the file, so the wording stays in one place and out of the address bar.
 FLASH_EXISTS = "exists"
 
+# How much of a submitted username survives into the audit table and back onto the page. Twice the
+# 32 characters a real username can be, so a genuine typo is recorded whole. See `login`.
+MAX_LOGIN_NAME = 64
+
 
 # --- signing in ------------------------------------------------------------------------------------
 
@@ -68,38 +73,87 @@ def login_form(request: Request) -> Response:
     return _page(request, "login.html", {"username": "", "refusal": ""})
 
 
+def _refuse_cross_site(request: Request) -> None:
+    """Refuse a sign-in that another site's page submitted.
+
+    Every other write on this server carries the session's CSRF token. This one cannot: a token
+    belongs to a session, and the whole point of this request is that there is not one yet. So the
+    check here is the header a browser attaches by itself.
+
+    **A missing `Origin` is allowed, and that is not a hole.** Browsers send it on every POST —
+    that has been true across all of them for years — so a request without one did not come from a
+    page, and CSRF is an attack that needs a page. `curl`, the test suite and a provisioning script
+    have no origin to state and are not what this is defending against.
+
+    Compared against `Host`, which is the address the request was actually sent to, so it needs no
+    configuration and stays right when the server is reached by IP on one machine and by name on
+    another. Behind a reverse proxy that rewrites Host, the proxy is also the thing that would have
+    to be forwarding a hostile Origin, and it is the proxy's job to be honest about both.
+    """
+    origin = request.headers.get("origin")
+    if not origin:
+        return
+    host = (request.headers.get("host") or "").strip().lower()
+    # `urlsplit` rather than string surgery: `Origin: null` (a sandboxed frame) has no netloc at
+    # all and must not compare equal to anything.
+    where = urlsplit(origin).netloc.strip().lower()
+    if not where or not host or where != host:
+        raise errors.cross_site_login()
+
+
 @router.post("/login")
-def login(
+async def login(
     request: Request, username: str = Form(default=""), password: str = Form(default="")
 ) -> Response:
     """Check the password, open a session, set the cookie.
 
     No CSRF token on this one and there cannot be one: there is no session yet to have a token
-    from. A `def` handler rather than `async`, so the 30 ms of scrypt and the second of sleep below
-    happen on a worker thread and not on the event loop.
+    from.
+
+    **`async def`, and the second below is awaited rather than slept.** This used to be a sync
+    handler, which put the whole of it — including that second — on anyio's worker threadpool.
+    That pool has 40 tokens and EVERY other route in this server draws on the same one, either by
+    being sync itself or by handing off with `run_in_threadpool`. So forty concurrent wrong
+    passwords, which anybody who can reach the port can send without an account, held all forty
+    tokens for a second at a time and queued every other request in the process behind them —
+    `/healthz` included, and it is what the container's healthcheck reads. An await holds no
+    thread, so the delay now costs the attacker a second and costs the server a coroutine.
+
+    The two things that genuinely need a thread — scrypt, and the database writes, which take a
+    lock — are handed to one explicitly, and only for as long as they run.
     """
+    _refuse_cross_site(request)
     ctx = ctx_of(request)
-    name = username.strip()
+    # Capped before it is used for anything. Whatever arrives in this field is written to the
+    # audit table, which is append-only by trigger, and echoed back into the form on the refusal
+    # page. Uncapped, one unauthenticated request could put a megabyte of somebody's choosing into
+    # a table nothing can prune and get it reflected back. A username is at most 32 characters
+    # (weekfs.WHO_RE); anything longer than this cap is already not one, and what is recorded is
+    # "somebody tried this", for which the first 64 characters are as good as a million.
+    name = (username or "").strip()[:MAX_LOGIN_NAME]
     ip = request.client.host if request.client else ""
 
-    row = auth.authenticate(ctx.conn, name, password)
+    row = await run_in_threadpool(auth.authenticate, ctx.conn, name, password)
     if row is None:
         # The name as a string, because there is no user id: this may be a name that does not
         # exist. `audit.record` takes a bare name for exactly this case.
-        audit.record(
+        await run_in_threadpool(
+            audit.record,
             ctx.conn, name or "?", audit.VIA_WEB, audit.LOGIN_FAILED, subject=name,
             detail={"ip": ip},
         )
         # A second, deliberately. It is not a rate limiter and does not pretend to be one; it is
         # what stops a form from being usable as a fast oracle by anybody who can reach the LAN.
-        time.sleep(1)
+        await anyio.sleep(1)
         return _page(
             request, "login.html",
             {"username": name, "refusal": errors.login_failed().text},
             status_code=errors.login_failed().http_status,
         )
 
-    sid, _csrf = auth.create_session(ctx.conn, row, ip, ttl_hours=ctx.cfg.session_ttl_hours)
+    sid, _csrf = await run_in_threadpool(
+        auth.create_session, ctx.conn, row, ip, ctx.cfg.session_ttl_hours
+    )
     audit.record(
         ctx.conn, row, audit.VIA_WEB, audit.LOGIN, subject=str(row["username"]), detail={"ip": ip}
     )

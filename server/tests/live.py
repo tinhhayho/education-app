@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import queue
 import socket
 import subprocess
@@ -82,10 +83,13 @@ class Bridge:
 
     def __init__(self, url: str, token: str, python: str = PYTHON3, timeout: float = 30.0) -> None:
         self.timeout = timeout
+        # The token goes in the ENVIRONMENT, which is how a real agent is configured and the only
+        # way that does not put it in this machine's process list for anybody to read. Passing
+        # `--token` still works and warns on stderr; `test_bridge.py` covers that path on purpose.
         self.proc = subprocess.Popen(
-            [python, str(BRIDGE), url, "--token", token, "--timeout", str(int(timeout))],
+            [python, str(BRIDGE), url, "--timeout", str(int(timeout))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1,
+            text=True, bufsize=1, env={**os.environ, "WR_MCP_TOKEN": token},
         )
         self.raw: list[str] = []
         self._lines: queue.Queue[str | None] = queue.Queue()

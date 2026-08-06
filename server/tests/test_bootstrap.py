@@ -8,7 +8,9 @@ import sys
 
 import pytest
 
-from server import gitstore, weekfs, weekmod
+from pathlib import Path
+
+from server import db, gitstore, weekfs, weekmod
 
 from .conftest import REPO_ROOT, REPO_WEEKPY, TIMEZONE, clean_env, git_subjects, git_tracked
 
@@ -390,3 +392,86 @@ def test_2026_w53_exists_and_2025_w53_does_not(week):
     assert week.mod.iso_span("2026-W53") is not None
     with pytest.raises(ValueError):
         week.mod.iso_span("2025-W53")
+
+
+# --- who else on this machine can read the team's weeks ---------------------------------------------
+
+
+def test_nothing_in_a_data_directory_is_readable_by_anybody_else(boot, data_dir: Path):
+    """Every file private, every directory private, and the database most of all.
+
+    The database is the sharp end. It holds scrypt password records, every live session id, and
+    the CSRF token that goes with each — and a session id is a bearer credential: whoever reads it
+    IS that person until it expires, with no password involved. A world-readable database is
+    therefore every other local account on this machine holding a manager's session.
+
+    This is not the same question as the network one. Plain HTTP on a trusted LAN is a decision
+    about who can reach the port. This is about who else has a shell on the machine the port is on,
+    and the default umask on a normal install (022) answered it with "everybody".
+    """
+    conn = db.connect(data_dir)
+    conn.close()
+    weekfs.atomic_write(data_dir, Path("weeks") / "alex-2026-W32.md", b"# alex\n")
+
+    for path in [data_dir, *data_dir.rglob("*")]:
+        if path.is_symlink():
+            continue
+        mode = path.stat().st_mode & 0o777
+        assert not (mode & 0o077), f"{path.relative_to(data_dir.parent)} is mode {mode:o}"
+
+    assert (data_dir / "db" / "weekly.sqlite3").stat().st_mode & 0o777 == 0o600
+    assert (data_dir / "weeks" / "alex-2026-W32.md").stat().st_mode & 0o777 == 0o600
+    assert data_dir.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_directory_restored_with_somebody_elses_umask_is_closed_again_on_the_next_start(
+    cfg, data_dir: Path, boot
+):
+    """The repair half. A backup restored with a permissive umask, a week file an operator copied
+    in by hand, a database made by a build of this server that predates this — all of them arrive
+    world-readable, and none of them announces itself. So the modes are set on every start rather
+    than once at creation."""
+    victim = data_dir / "weeks" / "alex-2026-W28.md"
+    victim.write_bytes(b"# alex\n")
+    victim.chmod(0o644)
+    (data_dir / "db").chmod(0o755)
+
+    changed = weekfs.harden(data_dir)
+
+    assert changed >= 2
+    assert victim.stat().st_mode & 0o777 == 0o600
+    assert (data_dir / "db").stat().st_mode & 0o777 == 0o700
+
+
+def test_hardening_keeps_the_owners_execute_bit_so_a_git_hook_still_runs(data_dir: Path):
+    """It closes a door to other accounts; it does not decide what the owner may run.
+
+    A git hook an operator installed in the data directory is a file whose entire meaning is that
+    bit. Stripping it would disable their hook silently — a change to how the system behaves, made
+    by something that was only supposed to be changing who can look.
+    """
+    hooks = data_dir / ".git" / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    hook.chmod(0o755)
+
+    weekfs.harden(data_dir)
+
+    mode = hook.stat().st_mode & 0o777
+    assert mode == 0o700, f"the hook is {mode:o}"
+    assert mode & 0o100, "the owner's execute bit was taken away"
+    assert not (mode & 0o077), "and it is still private to the owner"
+
+
+def test_hardening_never_follows_a_symlink_out_of_the_directory(data_dir: Path, tmp_path: Path):
+    """`chmod` follows links, so hardening one would change the mode of whatever it points at —
+    which may be a file outside this directory that has nothing to do with this server."""
+    outside = tmp_path / "someone-elses-file"
+    outside.write_text("not ours\n")
+    outside.chmod(0o644)
+    (data_dir / "weeks" / "link.md").symlink_to(outside)
+
+    weekfs.harden(data_dir)
+
+    assert outside.stat().st_mode & 0o777 == 0o644

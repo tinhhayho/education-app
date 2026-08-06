@@ -159,7 +159,7 @@ async def put_draft(
     """
     if if_match is None:
         raise errors.if_match_required()
-    content = await request.body()
+    content = await _capped_body(request)
     try:
         result = await run_in_threadpool(
             services.put_draft,
@@ -213,6 +213,42 @@ def findings(
     return services.findings(ctx_of(request), principal, who, iso)
 
 
+async def _capped_body(request: Request) -> bytes:
+    """The request body, refused BEFORE it is in memory if it is bigger than a week may be.
+
+    `await request.body()` reads the whole thing into a list and joins it, with no ceiling
+    anywhere. The size limit lives in `services._check_bytes`, which cannot run until the bytes
+    are already resident — so the check that exists to stop a 2 GB draft could only report one
+    after paying for it, in a server that is one process by design and holds everybody's flock.
+
+    Two gates, because there are two kinds of request. Anything a real client sends declares its
+    `Content-Length`, and that is refused on the header alone, before a byte is read — which is
+    also why the sentence keeps its exact figure. A chunked body declares nothing, so it is read
+    in pieces and dropped the moment the total passes the limit.
+
+    `services._check_bytes` still runs afterwards and is still the authority. This is the ceiling;
+    that is the rule.
+    """
+    limit = ctx_of(request).cfg.max_draft_bytes
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            size = int(declared)
+        except ValueError:
+            size = -1
+        if size > limit:
+            raise errors.too_large(size, limit)
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            raise errors.too_large(None, limit)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 async def _draft_bytes(request: Request) -> bytes:
     """The draft in this request: the raw body, or the `content` field if the body is a form.
 
@@ -229,7 +265,7 @@ async def _draft_bytes(request: Request) -> bytes:
     if kind.strip().lower() in auth.FORM_TYPES:
         form = await request.form()
         return str(form.get("content") or "").encode("utf-8")
-    return await request.body()
+    return await _capped_body(request)
 
 
 # --- the page --------------------------------------------------------------------------------------

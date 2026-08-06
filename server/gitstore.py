@@ -15,6 +15,10 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+# Seconds any single git invocation may take. See `_git`: these run inside the process-wide write
+# lock, so an unbounded one is a permanent outage rather than a slow response.
+GIT_TIMEOUT = 120
+
 GIT_USER_NAME = "weekly-server"
 GIT_USER_EMAIL = "server@weekly.local"
 DEFAULT_BRANCH = "main"
@@ -216,8 +220,23 @@ def _git(data_dir: Path, *args: str | Path, check: bool = True) -> subprocess.Co
     argv = ["git", "-C", str(data_dir), *(str(a) for a in args)]
     try:
         proc = subprocess.run(
-            argv, capture_output=True, text=True, encoding="utf-8", errors="replace"
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            # A bound, because of WHERE this runs. `commit` is called inside DATA_LOCK, the one
+            # lock every write in this process takes, so a git that never returns is not a slow
+            # request — it is every future write in the server, for ever, with nothing to do but
+            # kill the process. Git has several ways to sit and wait: a hook, a credential helper
+            # that wants a terminal, a data directory on a stalled mount. Two minutes is far past
+            # anything a commit in a directory of text files takes, and `weekfs.staged_new_week`
+            # already bounds its own subprocess with the same number.
+            timeout=GIT_TIMEOUT,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(
+            argv, 124,
+            f"git did not finish within {GIT_TIMEOUT} seconds and was stopped. Nothing was "
+            f"written. A hook, a credential prompt, or a data directory on an unresponsive "
+            f"filesystem are the usual reasons.",
+        ) from exc
     except FileNotFoundError as exc:
         # No git on PATH at all. Worth its own sentence rather than a raised OSError with a
         # traceback: the history in the data directory IS the audit trail, so a machine without

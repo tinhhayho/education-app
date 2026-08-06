@@ -248,12 +248,22 @@ def test_deactivating_shuts_the_password_the_token_and_the_open_session(
     assert (row["actor_name"], row["via"]) == ("boss", audit.VIA_WEB)
 
 
-def test_reactivating_opens_the_same_password_and_the_same_token_again(
+def test_reactivating_opens_the_same_password_but_never_the_same_token(
     boss_web: TestClient, app, conn: sqlite3.Connection, reporter
 ):
-    """Deactivation is not a revocation and does not pretend to be one: the token row is untouched
-    and works again the moment the account does. Revoking one is its own operation with its own
-    audit row, and a manager who wanted that has to do it."""
+    """The account comes back. The keys do not.
+
+    The password is untouched by deactivation and works again immediately, which is what makes
+    "deactivate" the right button for somebody going on leave. API tokens are the other half and
+    they behave differently ON PURPOSE, because they are the half that leaks: a token is a bearer
+    credential that lives in an agent's config, and it was previously only GATED by `is_active` —
+    the row stayed live, so reactivating re-armed every token the account had, including one that
+    had been copied. That left a manager holding a leaked token with no move at all: deactivating
+    postponed the problem and reactivating restored it.
+
+    So deactivation revokes, and this is the assertion that says the revocation is real rather than
+    a pause. Somebody returning mints a new token themselves, on their own /me/tokens page.
+    """
     theirs = other_client(app, conn, reporter)
     boss_web.post(f"/admin/users/{WHO}/deactivate", data={"csrf": boss_web.wr_csrf})
 
@@ -262,7 +272,11 @@ def test_reactivating_opens_the_same_password_and_the_same_token_again(
     )
     assert on.status_code == 303
     assert sign_in(app, WHO, "nora-password").status_code == 303
-    assert theirs.get("/api/me").status_code == 200
+    assert theirs.get("/api/me").status_code == 401, "a revoked token came back with the account"
+
+    # And a fresh one works, so what was refused was that token and not the account.
+    fresh = other_client(app, conn, reporter)
+    assert fresh.get("/api/me").status_code == 200
 
     assert conn.execute(
         "SELECT count(*) FROM audit WHERE action = ? AND subject = ?", (audit.USER_REACTIVATE, WHO)

@@ -8,6 +8,7 @@ and it would look like a rendering bug.
 """
 from __future__ import annotations
 
+import json
 import datetime
 import sqlite3
 import time
@@ -16,7 +17,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from server import audit, auth, db, errors
+from server import audit, auth, db, errors, services
 
 from .conftest import principal_of
 
@@ -524,3 +525,58 @@ def test_the_length_limit_and_the_character_set_are_two_separate_rules():
     assert auth.USERNAME_CHARS_RE.match("a" * (auth.USERNAME_MAX + 1)) is not None
     assert auth.USERNAME_CHARS_RE.match("anna-maria") is None
     assert auth.USERNAME_CHARS_RE.match("") is None
+
+
+# --- containing a token that got out ----------------------------------------------------------------
+
+
+def test_deactivating_revokes_every_token_and_reactivating_does_not_give_them_back(
+    conn: sqlite3.Connection, reporter, manager
+):
+    """The containment property, and the bug it replaces.
+
+    A token was only GATED by `is_active` — `lookup_token` refuses one whose owner is switched off
+    — which looks like containment and is not. The rows stayed live, so turning the account back on
+    months later re-armed every token it had ever held, including the leaked one that was the
+    reason for turning it off. There was no other way for anybody but the owner to revoke one.
+
+    Now deactivating is a complete answer to "this person's credentials are out there": the tokens
+    are revoked, with a date, and reactivating returns the account without returning the keys.
+    """
+    secret, token_id = auth.create_token(conn, int(reporter["id"]), "the assistant")
+    assert auth.lookup_token(conn, secret) is not None
+
+    services.account_set_active(conn, manager, "web", str(reporter["username"]), False)
+    assert auth.lookup_token(conn, secret) is None
+
+    services.account_set_active(conn, manager, "web", str(reporter["username"]), True)
+    assert auth.lookup_token(conn, secret) is None, "reactivating re-armed a revoked token"
+
+    row = conn.execute("SELECT revoked_at FROM tokens WHERE id = ?", (token_id,)).fetchone()
+    assert row["revoked_at"], "the token row must carry the date it was revoked"
+
+
+def test_the_audit_row_counts_the_tokens_a_deactivation_took_away(
+    conn: sqlite3.Connection, reporter, manager
+):
+    """A manager containing an incident needs to know whether there were any, and how many."""
+    auth.create_token(conn, int(reporter["id"]), "laptop")
+    auth.create_token(conn, int(reporter["id"]), "ci")
+
+    services.account_set_active(conn, manager, "web", str(reporter["username"]), False)
+
+    row = conn.execute(
+        "SELECT detail FROM audit WHERE action = 'user_deactivate' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(row["detail"])["tokens_revoked"] == 2
+
+
+def test_one_persons_deactivation_leaves_everybody_elses_tokens_alone(
+    conn: sqlite3.Connection, reporter, colleague, manager
+):
+    theirs, _ = auth.create_token(conn, int(colleague["id"]), "not mine to revoke")
+    auth.create_token(conn, int(reporter["id"]), "mine")
+
+    services.account_set_active(conn, manager, "web", str(reporter["username"]), False)
+
+    assert auth.lookup_token(conn, theirs) is not None

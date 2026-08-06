@@ -97,14 +97,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("username")
     p.add_argument("--display-name", default="", help="the name people see; defaults to the username")
-    p.add_argument("--password", default=None, help="for scripts and tests; otherwise you are asked")
+    p.add_argument("--password", default=None,
+                   help="VISIBLE in the process list and shell history; prefer --password-stdin")
+    p.add_argument("--password-stdin", action="store_true",
+                   help="read the password from the first line of standard input")
     p.set_defaults(func=cmd_init_admin)
 
     p = sub.add_parser("add-user", parents=[common], help="create an account")
     p.add_argument("username")
     p.add_argument("--role", choices=auth.ROLES, default="reporter")
     p.add_argument("--display-name", default="")
-    p.add_argument("--password", default=None, help="for scripts and tests; otherwise you are asked")
+    p.add_argument("--password", default=None,
+                   help="VISIBLE in the process list and shell history; prefer --password-stdin")
+    p.add_argument("--password-stdin", action="store_true",
+                   help="read the password from the first line of standard input")
     p.set_defaults(func=cmd_add_user)
 
     p = sub.add_parser(
@@ -123,7 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set a new password and end every session that account has open",
     )
     p.add_argument("username")
-    p.add_argument("--password", default=None, help="for scripts and tests; otherwise you are asked")
+    p.add_argument("--password", default=None,
+                   help="VISIBLE in the process list and shell history; prefer --password-stdin")
+    p.add_argument("--password-stdin", action="store_true",
+                   help="read the password from the first line of standard input")
     p.set_defaults(func=cmd_reset_password)
 
     p = sub.add_parser(
@@ -164,7 +173,7 @@ def cmd_init_admin(args: argparse.Namespace, cfg: Config) -> int:
             "`add-user` to add another, or `reset-password` if you have lost the manager's."
         )
     name = valid_username(args.username)
-    password = ask_password(args.password, f"a password for {name}")
+    password = ask_password(args.password, f"a password for {name}", stdin=args.password_stdin)
 
     # `first` goes in the audit detail because it is a fact about this instance that nothing else
     # records: there is exactly one account that was made with nobody to authorise it.
@@ -176,7 +185,7 @@ def cmd_init_admin(args: argparse.Namespace, cfg: Config) -> int:
 def cmd_add_user(args: argparse.Namespace, cfg: Config) -> int:
     conn = db.connect(cfg.data_dir)
     name = valid_username(args.username)
-    password = ask_password(args.password, f"a password for {name}")
+    password = ask_password(args.password, f"a password for {name}", stdin=args.password_stdin)
 
     create(conn, name, password, args.role, args.display_name)
     print(f"created {args.role} {name} — their weeks will be weeks/{name}-YYYY-Www.md")
@@ -205,7 +214,7 @@ def cmd_reactivate(args: argparse.Namespace, cfg: Config) -> int:
 def cmd_reset_password(args: argparse.Namespace, cfg: Config) -> int:
     conn = db.connect(cfg.data_dir)
     user = must_find(conn, args.username)
-    password = ask_password(args.password, f"a new password for {user['username']}")
+    password = ask_password(args.password, f"a new password for {user['username']}", stdin=args.password_stdin)
     account(services.account_reset_password, conn, str(user["username"]), password)
     print(f"password reset for {user['username']} — every session that account had open is closed")
     return 0
@@ -295,6 +304,19 @@ def _import(
     refused = 0
 
     for path in candidates:
+        # Before the name is even looked at. A symlink in the source directory is not a week file
+        # that happens to live elsewhere — it is an instruction to copy whatever it points at, and
+        # `read_bytes()` would follow it without a word. Somebody who can write the folder an
+        # operator is about to import (an export directory, a share, /tmp) could plant
+        # `alex-2026-W30.md -> /etc/shadow`, and the import would put that in `weeks/`, commit it,
+        # and serve it through the API to everyone who may read alex's weeks.
+        if path.is_symlink():
+            refuse(
+                f"{path.name}: it is a symbolic link, and nothing here follows one. Copy the file "
+                f"it points at into {source} yourself if that is what you meant to import."
+            )
+            refused += 1
+            continue
         parsed = weekfs.classify(path.name)
         if parsed is None:
             refuse(f"{path.name}: not a week filename. A week file is <who>-YYYY-Www.md.")
@@ -476,19 +498,34 @@ def account(
         die(str(exc))
 
 
-def ask_password(given: str | None, what: str) -> str:
-    """`--password` if it was passed, otherwise ask twice and check they match.
+def ask_password(given: str | None, what: str, stdin: bool = False) -> str:
+    """`--password-stdin`, then `--password`, otherwise ask twice and check they match.
 
-    `--password` exists for tests and for a provisioning script. It puts a password in the shell
-    history and in the process list of the machine, which is the operator's decision to make and
-    not one this program should make impossible.
+    **`--password-stdin` is the one to use in a script.** A password passed as `--password` is an
+    argument, and arguments are public: they are in `/proc/<pid>/cmdline`, which every account on
+    the machine can read for as long as the process runs, in `ps` output, in the shell's history
+    file, and in `docker inspect` for a container started with one. That is a real exposure and
+    not a theoretical one — the deployment script used to do exactly this, and reading it back is
+    how it was found.
+
+    `--password` is kept, because tests use it and because an operator's own machine is their
+    decision to make. It is documented as what it is.
     """
+    if stdin:
+        if given is not None:
+            die("pass --password or --password-stdin, not both.")
+        # One line, and the newline a shell's `echo` adds is not part of the password. Anything
+        # after the first line is ignored rather than silently concatenated.
+        typed = sys.stdin.readline().rstrip("\n").rstrip("\r")
+        if not typed:
+            die("nothing arrived on stdin; no password set.")
+        return typed
     if given is not None:
         if not given:
             die("--password cannot be empty.")
         return given
     if not sys.stdin.isatty():
-        die("no password given and no terminal to ask at. Pass --password.")
+        die("no password given and no terminal to ask at. Pass --password-stdin.")
     first = getpass.getpass(f"Choose {what}: ")
     if not first:
         die("nothing typed; no password set.")

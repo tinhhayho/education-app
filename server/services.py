@@ -93,10 +93,32 @@ def resolve_week_file(ctx: Ctx, who: str, iso: str) -> Path | None:
 
 def check_iso(ctx: Ctx, iso: str) -> None:
     """Refuse a week that does not exist, in week.py's own words. `2026-W53` exists; `2025-W53`
-    does not, and only week.py gets to say which."""
+    does not, and only week.py gets to say which.
+
+    The server's own shape check runs FIRST, and it is not redundant. week.py's regex is anchored
+    with `$`, which in Python also matches just before a final newline, so `2026-W32\\n` walks
+    through `iso_span` and out the other side as a valid week — and then reaches the code that
+    builds a filename out of it. `weekfs.ISO_RE` is anchored with `\\Z`, which means what `$` looks
+    like it means. Anything the shape check rejects is refused in week.py's wording anyway, by
+    asking week.py about the cleaned-up value, so the sentence a person reads never changes.
+
+    `date.fromisocalendar` raises OverflowError rather than ValueError past the end of the
+    calendar, and OverflowError is not a WrError, so a year like 9999 used to leave as a 500. Both
+    are caught: what a caller did was write a week that does not exist, whichever exception the
+    standard library chose for it.
+    """
+    if not weekfs.ISO_RE.match(iso or ""):
+        # Ask week.py about a value that cannot smuggle anything, so the refusal is still its
+        # sentence rather than one this file made up. The caller's value is what is quoted back.
+        try:
+            ctx.mod.iso_span("bad")
+            said = f"{iso!r} is not an ISO week: write it as YYYY-Www, e.g. 2026-W31."
+        except ValueError as exc:
+            said = str(exc)
+        raise errors.bad_iso(iso, said)
     try:
         ctx.mod.iso_span(iso)
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise errors.bad_iso(iso, str(exc)) from exc
 
 
@@ -171,9 +193,29 @@ def _span(ctx: Ctx, who: str) -> tuple[str | None, str | None]:
     return (files[0][0], files[-1][0]) if files else (None, None)
 
 
+# Everything git reads as structure inside an author ident, plus the control characters that would
+# end the argument or the line. A display name is typed by a manager into a form; the git history
+# is this system's tamper-evidence, and a name is not allowed to be part of its grammar.
+_IDENT_SPECIALS = str.maketrans({c: None for c in "<>\n\r\0"})
+
+
 def _author(principal: Principal) -> str:
-    """The git author of a commit: the person whose record it is. The committer stays the server."""
-    return f"{principal.display_name or principal.username} <{principal.username}@weekly.local>"
+    """The git author of a commit: the person whose record it is. The committer stays the server.
+
+    The display name is stripped of the characters git parses, and the reason is both halves of
+    what an unfiltered one could do. A name holding `<` or `>` makes an ident git refuses outright
+    — and since the commit is inside the write's transaction, that account could never save a week
+    again, silently, until somebody worked out why. A name holding `<someone@else>` is worse: git
+    takes the LAST angle-bracket pair as the email, so the manager who typed it chooses whose
+    address appears as the author of somebody else's commits, in the history this system offers as
+    proof of who wrote what.
+
+    Stripped rather than refused, because the name has already been accepted and stored: a person
+    whose display name will not fit in a git ident must still be able to file their week. What git
+    is told is the username, which is `[a-z0-9_]+` and cannot carry any of this.
+    """
+    shown = (principal.display_name or principal.username).translate(_IDENT_SPECIALS).strip()
+    return f"{shown or principal.username} <{principal.username}@weekly.local>"
 
 
 def _rewarm(ctx: Ctx, who: str) -> None:
@@ -408,8 +450,14 @@ def manual(ctx: Ctx, principal: Principal, who: str, iso: str | None = None) -> 
     cover — including the next free id, which is a fact about their weeks and not a constant. The
     status set comes out of `mod.STATUSES` for the same reason: the tool describes its own form,
     and a page that spelled the set out again would be a second copy to keep in step.
+
+    Gated like every other read that names a person, and not merely on the name existing. Both of
+    today's callers ask about themselves, so the gate refuses nobody who reaches it now — but what
+    comes back includes the next free id, which counts somebody's tasks, and "how much work does
+    that person have on their board" is exactly the kind of fact a grant exists to decide about.
+    A read that is safe only because of who happens to call it is one refactor from not being.
     """
-    _known_user(ctx, who)
+    _must_exist_and_be_visible(ctx, principal, who)
     iso = iso or clock.current_iso(ctx.cfg)
     check_iso(ctx, iso)
     mod = ctx.mod
@@ -509,6 +557,26 @@ def search_weeks(
 
 
 def _must_exist_and_be_visible(ctx: Ctx, principal: Principal, who: str) -> None:
+    """Exists, and this caller may read them. TWO refusals, on purpose.
+
+    A security review called this a user-enumeration oracle: `unknown_who` (404) and
+    `permission_denied` (403) tell a signed-in employee whether a name has an account here, so the
+    roster can be walked. Merging them was tried and reverted, because the expectation the tests
+    already pinned is the right one and the finding is a checklist item that does not fit this
+    system.
+
+    Two reasons, and the first is the important one. A refusal here is read by a colleague, and the
+    two facts have DIFFERENT next steps: "ask your manager for a grant" is useless advice about a
+    person who does not exist, and "there is nobody called that" is useless about one who does. The
+    whole of `errors.py` exists so that a refusal says what to do next; a merged sentence would be
+    wrong half the time, every time, for everybody — to withhold something from an attacker who
+    already knows it.
+
+    Because that is the second reason: the roster is not a secret here. This is a team's own server
+    on their own network, the names are the people in the room, and what a grant protects is the
+    CONTENT of somebody's week, not the fact that they work here. `test_mcp_tools.py` and
+    `test_api_surface.py` say so in their names.
+    """
     _known_user(ctx, who)
     _may_view(ctx, principal, who)
 
@@ -1571,6 +1639,16 @@ def account_set_active(
     The last active manager cannot be turned off — see `errors.last_manager`. Checked inside the
     write transaction, so two managers deactivating each other at the same moment cannot both pass
     a count they read before the other one wrote.
+
+    **Deactivating REVOKES every API token that account holds**, and that is the whole containment
+    story on this system. A token used to be merely gated by `is_active`, which reads like
+    containment and is not: the rows stayed live, so reactivating the account months later re-armed
+    every one of them — including the leaked token that was the reason for turning it off. Revoking
+    is permanent, dated, and counted in the audit row, so "deactivate" is now a complete answer to
+    "this person's credentials are out there", and reactivating gives back the account without
+    giving back the keys. A person who comes back mints a new token, which they can do themselves.
+
+    Sessions are already ended by `auth.set_active`; tokens are the other door.
     """
     with db.writing(conn):
         row = auth.user_by_name(conn, username)
@@ -1582,11 +1660,12 @@ def account_set_active(
             raise errors.last_manager(username)
 
         auth.set_active(conn, int(row["id"]), active)
+        revoked = 0 if active else auth.revoke_all_tokens(conn, int(row["id"]))
         audit.record(
             conn, actor, via,
             audit.USER_REACTIVATE if active else audit.USER_DEACTIVATE,
             subject=username,
-            detail={"role": str(row["role"])},
+            detail={"role": str(row["role"]), "tokens_revoked": revoked},
         )
     fresh = auth.user_by_name(conn, username)
     assert fresh is not None  # just updated, inside this process's write lock
@@ -1975,9 +2054,16 @@ def audit_page(
         params.append(subject_contains)
     # `is not None`, so that a client asking for rows before id 0 is answered honestly with none
     # of them rather than quietly handed the newest page.
+    #
+    # Clamped to what SQLite can hold, because it comes off a query string. A rowid is a signed
+    # 64-bit integer there, and Python's are not bounded at all: `?before=10**30` reached the
+    # driver, raised OverflowError — which is not a WrError and so was not turned into a sentence —
+    # and the page answered 500. Clamping keeps the meaning ("everything older than that") for
+    # every value a real row could have, and gives a number past the end the only honest answer,
+    # which is the newest page.
     if before_id is not None:
         where.append("id < ?")
-        params.append(int(before_id))
+        params.append(max(-(2**63), min(int(before_id), 2**63 - 1)))
 
     sql = "SELECT * FROM audit"
     if where:

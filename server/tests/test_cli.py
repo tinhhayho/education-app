@@ -115,8 +115,42 @@ def test_a_piped_password_is_refused_rather_than_read_off_the_pipe(scratch):
     fresh = scratch / "piped"
     proc = run(fresh, "init-admin", "boss", stdin="one\ntwo\n")
     assert one_line_failure(proc) == (
-        "weekly-report: no password given and no terminal to ask at. Pass --password."
+        "weekly-report: no password given and no terminal to ask at. Pass --password-stdin."
     )
+    assert users(fresh) == []
+
+
+def test_password_stdin_reads_one_line_and_leaves_it_out_of_the_process_list(scratch):
+    """The flag that sentence names, doing what it says.
+
+    It exists because `--password` is an ARGUMENT, and arguments are public: `/proc/<pid>/cmdline`
+    is world-readable while the process runs, `ps` shows it to everybody, the shell writes it to a
+    history file, and `docker inspect` keeps it for the life of the container. The deployment
+    script did exactly that until this was found by reading it back.
+
+    One line, and the trailing newline a shell's `echo` adds is not part of the password — a
+    password that silently gained a `\\n` would work from the script that set it and from nowhere
+    else, which is the worst way for this to fail.
+    """
+    fresh = scratch / "stdin-password"
+    proc = run(fresh, "init-admin", "boss", "--password-stdin", stdin="s3cret\n")
+    assert proc.returncode == 0, proc.stderr
+    assert [u["username"] for u in users(fresh)] == ["boss"]
+
+    conn = db.connect(fresh)
+    assert auth.authenticate(conn, "boss", "s3cret") is not None, "the newline was not kept"
+    assert auth.authenticate(conn, "boss", "s3cret\n") is None
+    conn.close()
+
+
+def test_the_two_ways_of_giving_a_password_cannot_be_used_at_once(scratch):
+    """Ambiguity about which one won is the kind of thing an operator finds out by being locked
+    out, so it is refused rather than resolved."""
+    fresh = scratch / "both-passwords"
+    line = one_line_failure(
+        run(fresh, "init-admin", "boss", "--password", "x", "--password-stdin", stdin="y\n")
+    )
+    assert line == "weekly-report: pass --password or --password-stdin, not both."
     assert users(fresh) == []
 
 
@@ -493,6 +527,15 @@ def test_deactivating_at_the_terminal_kills_a_live_token(scratch):
     The unit-level rule is in test_auth; what is being tested here is that it holds ACROSS the
     process boundary — an operator who deactivates somebody at four in the afternoon has closed
     the API door too, without restarting anything.
+
+    **And the door stays closed.** This test used to end by asserting that reactivating brought the
+    same token back to life, so that somebody returning from leave did not need a new one. That
+    convenience was containment with a hole in it: a token was merely GATED by `is_active`, the row
+    stayed live, and the only person who could actually revoke one was its owner. A manager with a
+    leaked token on their hands had no move at all — deactivating only postponed it, and the day
+    the account came back, so did the leak. So deactivating now revokes, permanently and with a
+    date, and this fixture is called `left-the-company` for a reason. Minting a new token takes ten
+    seconds and the person coming back can do it themselves.
     """
     d = scratch / "left-the-company"
     run(d, "init-admin", "boss", "--password", "x")
@@ -508,9 +551,13 @@ def test_deactivating_at_the_terminal_kills_a_live_token(scratch):
         assert auth.lookup_token(conn, secret) is None, "the token outlived the deactivation"
 
         one_line_success(run(d, "reactivate", "nora"))
-        assert auth.lookup_token(conn, secret) is not None, (
-            "deactivating does not revoke a token, and reactivating must not need a new one"
+        assert auth.lookup_token(conn, secret) is None, (
+            "reactivating brought a revoked token back to life"
         )
+        # The account itself is back — it is the keys that are not.
+        assert bool(auth.user_by_name(conn, "nora")["is_active"])
+        fresh, _ = auth.create_token(conn, int(nora["id"]), "a new laptop")
+        assert auth.lookup_token(conn, fresh) is not None
     finally:
         conn.close()
 
@@ -900,3 +947,34 @@ def test_the_repository_is_never_the_target(ready):
             capture_output=True, text=True, check=True,
         ).stdout.strip()
         assert dirty == "", f"the CLI touched the repository:\n{dirty}"
+
+
+def test_import_refuses_a_symlink_rather_than_following_it(scratch, tmp_path):
+    """A planted link is an instruction to copy something else, and this program does not take it.
+
+    The shape of the attack is somebody who can write the folder an operator is about to import —
+    an export directory, a share, /tmp — leaving `alex-2026-W30.md` pointing at a file the CLI can
+    read. `read_bytes()` follows a link without saying anything, so the secret would land in
+    `weeks/`, get committed, and be served to everyone allowed to read alex's weeks.
+    """
+    fresh = scratch / "symlink-import"
+    run(fresh, "init-admin", "boss", "--password-stdin", stdin="s3cret\n")
+    run(fresh, "add-user", "alex", "--password-stdin", stdin="alex-password\n")
+
+    source = tmp_path / "to-import"
+    source.mkdir()
+    secret = tmp_path / "not-a-week.txt"
+    secret.write_text("PRIVATE\n")
+    (source / "alex-2026-W30.md").symlink_to(secret)
+    # One real file beside it, so what is asserted is that the link was singled out rather than
+    # that the whole import happened to fail.
+    (source / "alex-2026-W31.md").write_text("# alex — 2026-W31\n\n## work\n")
+
+    proc = run(fresh, "import-weeks", "--user", "alex", "--from", str(source))
+    assert proc.returncode == 0, proc.stderr
+    assert "symbolic link" in proc.stdout
+    assert "1 refused" in proc.stdout
+
+    weeks = sorted(p.name for p in (fresh / "weeks").glob("*"))
+    assert weeks == ["alex-2026-W31.md"]
+    assert "PRIVATE" not in (fresh / "weeks" / "alex-2026-W31.md").read_text()

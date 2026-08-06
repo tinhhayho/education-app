@@ -54,6 +54,26 @@ DIRS = ("weeks", "db", "cache/render", "cache/aggregate", "tmp", "backups")
 LOCK_NAME = ".lock"
 WEEKPY = "week.py"
 
+# The modes everything in a data directory is given, and they are deliberately the strictest ones
+# that still let the server work.
+#
+# This matters more than it looks. The directory holds every person's weeks, the git history of
+# them, and a SQLite database carrying scrypt password records, live session ids and the CSRF
+# token that goes with each one. A session id read out of that file IS that person until it
+# expires — no password needed — so a database another local account can read is a manager account
+# another local account can wear. The default umask on a normal Linux install is 022, which makes
+# every one of those files world-readable; that is a decision nobody made, and this undoes it.
+#
+# It is not the same question as the network one. This server runs on a trusted LAN over plain
+# HTTP on purpose, and that is about who can reach the port. This is about who else has a shell on
+# the machine the port is on, which is a different set of people and a different answer.
+DIR_MODE = 0o700
+FILE_MODE = 0o600
+
+# Everything the process creates from here on, including files made by the git subprocesses and
+# the WAL and shm files SQLite opens on its own, neither of which this module ever names.
+UMASK = 0o077
+
 # itertools.count rather than a generator of our own: its __next__ is atomic, and two threads
 # writing the same file at once must not stage through the same temporary name.
 _staging = itertools.count(1)
@@ -193,6 +213,9 @@ def bootstrap(cfg: Config) -> Bootstrap:
     no commit and changes nothing.
     """
     data_dir = Path(cfg.data_dir).resolve()
+    # Before anything is created, so that nothing is ever briefly world-readable — not the
+    # database, not a git object, not the WAL file SQLite makes without telling anybody.
+    os.umask(UMASK)
     _make_layout(data_dir)
 
     lock_fd = _take_lock(data_dir)
@@ -211,6 +234,7 @@ def bootstrap(cfg: Config) -> Bootstrap:
             raise BootstrapError(
                 f"cannot open the data directory {data_dir}: {exc.strerror or exc}."
             ) from exc
+        harden(data_dir)
     except Exception:
         os.close(lock_fd)
         raise
@@ -239,7 +263,7 @@ def atomic_write(data_dir: str | Path, relpath: str | Path, content: bytes) -> P
     tmp_dir.mkdir(parents=True, exist_ok=True)
     staging = tmp_dir / f".write-{os.getpid()}-{next(_staging)}-{target.name}"
 
-    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
     try:
         written = 0
         while written < len(content):
@@ -279,7 +303,7 @@ def create_exclusive(data_dir: str | Path, relpath: str | Path, content: bytes) 
     tmp_dir.mkdir(parents=True, exist_ok=True)
     staging = tmp_dir / f".create-{os.getpid()}-{next(_staging)}-{target.name}"
 
-    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
     try:
         written = 0
         while written < len(content):
@@ -298,7 +322,7 @@ def create_exclusive(data_dir: str | Path, relpath: str | Path, content: bytes) 
             # it: a reader can in principle catch it half-written, which is worse than the link
             # and better than not being able to create a week at all. Anything really wrong with
             # the directory raises again here, with its own errno.
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
             try:
                 written = 0
                 while written < len(content):
@@ -410,17 +434,63 @@ def _make_layout(data_dir: Path) -> None:
                 f"yourself; nothing in a data directory is deleted to make room."
             )
         try:
-            target.mkdir(parents=True, exist_ok=True)
+            target.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
         except OSError as exc:
             raise BootstrapError(
                 f"cannot create {target}, which this server needs: {exc.strerror or exc}."
             ) from exc
 
 
+def harden(data_dir: Path) -> int:
+    """Take every file and directory under `data_dir` private to the account that runs the server.
+
+    Run on every start, not once, and that is the point: it repairs a directory restored from a
+    backup with somebody's umask on it, a week file an operator copied in by hand, and a database
+    created by an older build of this server that did not do this. A start-up cost of one `chmod`
+    per file is a few tens of milliseconds on a team's whole history — cheaper than the first time
+    somebody reads it who should not have.
+
+    Modes are SET, not widened: an operator who deliberately opened a file up will find it closed
+    again on the next start. That is the intended answer. If a second account needs to read the
+    backups, give it the backups by copying them somewhere it can read, rather than by opening the
+    directory that holds live session ids.
+
+    Returns how many things it changed, so that a caller can say so.
+    """
+    changed = 0
+    for path in [data_dir, *data_dir.rglob("*")]:
+        try:
+            mode = path.stat().st_mode
+        except OSError:
+            continue
+        if path.is_dir():
+            want = DIR_MODE
+        else:
+            # The owner's execute bit is KEPT, and this is not a detail. A git hook an operator
+            # installed in the data directory is a file whose whole meaning is that bit; taking it
+            # away would disable their hook silently, which is a change to how the system behaves
+            # made by something that was only supposed to be changing who can look. This function
+            # closes a door to other accounts — it does not decide what the owner may run.
+            want = 0o700 if (mode & 0o100) else FILE_MODE
+        try:
+            # Symlinks are left exactly alone: chmod follows them, so hardening one would change
+            # the mode of whatever it points at, which may be outside this directory entirely.
+            if path.is_symlink():
+                continue
+            if (mode & 0o777) != want:
+                path.chmod(want)
+                changed += 1
+        except OSError:
+            # A file that vanished under us (a git pack being rewritten, a staging file being
+            # renamed) is not a reason to refuse to start. The next start sees it.
+            continue
+    return changed
+
+
 def _take_lock(data_dir: Path) -> int:
     lock_path = data_dir / LOCK_NAME
     try:
-        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, FILE_MODE)
     except OSError as exc:
         raise BootstrapError(
             f"cannot open the lock file {lock_path}: {exc.strerror or exc}. This server takes an "

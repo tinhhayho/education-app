@@ -169,7 +169,26 @@ def not_utf8(offset: int) -> WrError:
     )
 
 
-def too_large(n: int, limit: int) -> WrError:
+def too_large(n: int | None, limit: int) -> WrError:
+    """Too big to be a week. `n` is None when the total is genuinely not known.
+
+    A request that declared its `Content-Length` is refused on the header, so the exact figure is
+    in hand and is quoted. A chunked one declares nothing and is dropped the moment it goes past
+    the limit, so its total is a number nobody here will ever know — and that case says "more
+    than" rather than naming one. Inventing the figure would be this server writing down something
+    it did not measure, which is the one habit the whole tool exists to refuse.
+
+    One factory and one code either way, because it is one refusal: a client matching on
+    `too_large` must not have to know how the body was framed.
+    """
+    if n is None:
+        return WrError(
+            "too_large", 413,
+            f"The draft is more than {limit} bytes; that is the limit. Nothing was written, and "
+            f"the rest of it was not read. A week file is normally a few kilobytes — this is "
+            f"probably not a week file.",
+            limit=limit,
+        )
     return WrError(
         "too_large", 413,
         f"The draft is {n} bytes; the limit is {limit} bytes. Nothing was written. A week file is "
@@ -464,6 +483,42 @@ def login_failed() -> WrError:
         "That username and password do not match an active account. Nobody was signed in. No "
         "such name, the wrong password and a deactivated account are deliberately one answer "
         "here — ask your manager to set a new password.",
+    )
+
+
+def cross_site_login() -> WrError:
+    """A sign-in that another site's page submitted. Refused before the password is looked at.
+
+    `POST /login` is the one write with no CSRF token on it and there cannot be one: a token
+    belongs to a session and there is no session until this form succeeds. That left login CSRF
+    open — a hostile page auto-submits the ATTACKER's credentials, the victim's browser quietly
+    swaps sessions, and the week they type next is written into the attacker's file under the
+    attacker's name. The `Origin` header is what closes it: a browser sends it on every POST, and
+    on a cross-site one it names the other site.
+    """
+    return WrError(
+        "cross_site_login", 403,
+        "That sign-in came from another site, so it was refused and no password was checked. Open "
+        "this server's own sign-in page and type your name and password there.",
+    )
+
+
+def internal_error() -> WrError:
+    """Something broke that is not one of the refusals above, said without saying what.
+
+    The catalogue exists because a person deserves a sentence that tells them what to do next.
+    This one cannot do that — nobody knows yet what happened — so it says the two things that ARE
+    known and useful: nothing was written, and the operator has the detail.
+
+    What it deliberately does not carry is the exception's own text. The failures that reach here
+    are OSError and sqlite3.Error, and both quote absolute paths; on the MCP surface that text went
+    straight to whoever held a token, which handed them the layout of the machine for the price of
+    one malformed call. The real error is logged where the operator can read it.
+    """
+    return WrError(
+        "internal_error", 500,
+        "Something in this server failed in a way it does not have a sentence for. Nothing was "
+        "written. The detail is in the server's log; ask whoever runs it.",
     )
 
 

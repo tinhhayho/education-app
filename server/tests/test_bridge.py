@@ -19,6 +19,8 @@ There are two server ends below and they answer two different questions.
 from __future__ import annotations
 
 import json
+import os
+import http.server
 import subprocess
 import sys
 import threading
@@ -104,7 +106,7 @@ def test_it_runs_on_the_system_python_with_nothing_installed():
         [PYTHON3, "-I", str(BRIDGE), "--help"], capture_output=True, text=True, timeout=30
     )
     assert proc.returncode == 0, proc.stderr
-    assert "usage: wr_mcp_bridge.py URL --token SECRET" in proc.stdout
+    assert "usage: wr_mcp_bridge.py URL [--token-file PATH]" in proc.stdout
 
 
 def test_help_says_where_a_token_comes_from_and_how_to_configure_both_clients():
@@ -119,7 +121,7 @@ def test_help_says_where_a_token_comes_from_and_how_to_configure_both_clients():
 def test_no_token_is_a_refusal_and_not_a_run():
     proc = subprocess.run([PYTHON3, str(BRIDGE), "http://x/mcp"], capture_output=True, text=True)
     assert proc.returncode == 2
-    assert "--token is required" in proc.stderr
+    assert "no token. Set WR_MCP_TOKEN" in proc.stderr
 
 
 def test_a_json_answer_is_one_line_and_the_headers_are_what_the_server_asked_for(fake_server):
@@ -169,13 +171,13 @@ def test_an_http_failure_becomes_the_answer_to_the_request_that_caused_it(fake_s
     assert out[0]["id"] == 5
     assert out[0]["error"]["code"] == -32000
     assert "HTTP 401 from http://127.0.0.1" in out[0]["error"]["message"]
-    assert out[0]["error"]["message"].endswith("— check --token")
+    assert out[0]["error"]["message"].endswith("— check the token")
 
 
 def test_only_401_and_403_blame_the_token(fake_server):
     fake_server.reply = (500, "text/plain", b"boom")
     out = run(fake_server, '{"jsonrpc":"2.0","id":6,"method":"tools/list"}')
-    assert "check --token" not in out[0]["error"]["message"]
+    assert "check the token" not in out[0]["error"]["message"]
     assert "boom" in out[0]["error"]["message"]
 
 
@@ -446,7 +448,7 @@ def test_a_token_the_server_will_not_take_is_answered_and_names_the_flag(live):
     assert answer["error"]["code"] == -32000
     assert "HTTP 401" in answer["error"]["message"]
     assert "not_authenticated" in answer["error"]["message"]
-    assert answer["error"]["message"].endswith("— check --token")
+    assert answer["error"]["message"].endswith("— check the token")
 
 
 def test_a_line_that_is_not_json_is_answered_with_a_null_id_and_the_next_one_still_works(
@@ -475,3 +477,93 @@ def test_closing_stdin_ends_the_bridge_with_status_zero(live, token):
         assert bridge.proc.stderr.read() == ""
     finally:
         bridge.kill()
+
+
+# --- where the token comes from, and where it must never be -------------------------------------
+
+
+def test_a_token_on_the_command_line_still_works_and_says_why_it_should_not(tmp_path):
+    """`--token` is kept so an agent configured before this existed keeps running, and it warns.
+
+    The warning is the point. An argument is readable by every account on the machine for as long
+    as the process lives — `ps`, `/proc/<pid>/cmdline` — and an MCP token is the whole account it
+    belongs to. The person who wrote that config sees this the next time they look at their agent's
+    stderr, which is the only place they will look.
+    """
+    proc = subprocess.run(
+        [PYTHON3, str(BRIDGE), "http://127.0.0.1:1/mcp", "--token", "wr_x", "--timeout", "1"],
+        input="", capture_output=True, text=True, timeout=30,
+    )
+    assert proc.returncode == 0
+    assert "visible to every account on this machine" in proc.stderr
+    assert "wr_x" not in proc.stderr, "the warning must not print the token it is warning about"
+
+
+def test_the_token_can_come_from_a_file_whose_trailing_newline_is_not_part_of_it(tmp_path):
+    """`--token-file`, for a config that cannot set an environment variable.
+
+    The newline matters: a file written with `>` ends in one, and a token that silently gained a
+    `\\n` would be rejected by the server with no hint as to why.
+    """
+    token_file = tmp_path / "token"
+    token_file.write_text("wr_secret\n")
+    token_file.chmod(0o600)
+
+    proc = subprocess.run(
+        [PYTHON3, str(BRIDGE), "http://127.0.0.1:1/mcp", "--token-file", str(token_file),
+         "--timeout", "1"],
+        input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+        capture_output=True, text=True, timeout=30,
+    )
+    # The connection fails (nothing listens on port 1) and that failure comes back as JSON-RPC,
+    # which is the proof the token was accepted and a request was attempted.
+    assert proc.returncode == 0
+    assert '"error"' in proc.stdout
+    assert "visible to every account" not in proc.stderr
+
+
+def test_a_missing_token_file_is_one_line_and_not_a_traceback(tmp_path):
+    proc = subprocess.run(
+        [PYTHON3, str(BRIDGE), "http://127.0.0.1:1/mcp", "--token-file", str(tmp_path / "nope")],
+        input="", capture_output=True, text=True, timeout=30,
+    )
+    assert proc.returncode == 2
+    assert "cannot read the token file" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
+def test_the_bridge_never_follows_a_redirect_with_the_token_attached():
+    """A 302 would hand the bearer to whatever host answered, and feed that host's JSON-RPC back to
+    the agent as though the real server had said it. There is no legitimate redirect here: the
+    endpoint is one URL somebody typed."""
+    seen: list[str] = []
+
+    class Redirector(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            seen.append(self.headers.get("Authorization", ""))
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Redirector)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/mcp"
+        proc = subprocess.run(
+            [PYTHON3, str(BRIDGE), url, "--timeout", "5"],
+            input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+            capture_output=True, text=True, timeout=30,
+            env={**os.environ, "WR_MCP_TOKEN": "wr_secret"},
+        )
+    finally:
+        server.shutdown()
+
+    answer = json.loads(proc.stdout.strip())
+    assert answer["id"] == 1
+    assert "error" in answer, "a redirect must reach the agent as an error, not as an answer"
+    assert "does not follow redirects" in answer["error"]["message"]
+    # It reached the first host once, and never the second.
+    assert seen == ["Bearer wr_secret"]

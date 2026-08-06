@@ -432,6 +432,8 @@ FACTORIES: tuple[tuple[str, tuple, int], ...] = (
     ("not_your_report", ("nora",), 403),
     ("not_utf8", (0,), 422),
     ("too_large", (1, 2), 413),
+    ("internal_error", (), 500),
+    ("cross_site_login", (), 403),
     ("bad_iso", ("x", "because"), 422),
     ("future_week", ("2026-W40", "Wednesday", "5 August 2026", "2026-W32"), 422),
     ("sample_not_first", ("because",), 409),
@@ -458,6 +460,51 @@ FACTORIES: tuple[tuple[str, tuple, int], ...] = (
     ("no_grant", ("hoa", "nora"), 404),
     ("backup_exists", ("backups/weekly-20260806T101500Z.bundle",), 409),
 )
+
+
+def test_too_large_when_the_body_never_said_how_big_it_was():
+    """The refusal for a chunked upload, dropped at the limit. It says "more than", because nobody
+    here will ever know the total — and a number this server invented would be exactly the habit
+    the whole tool exists to refuse. Same code as the other one: it is one refusal."""
+    err = errors.too_large(None, 262_144)
+    assert (err.code, err.http_status) == ("too_large", 413)
+    assert err.text == (
+        "The draft is more than 262144 bytes; that is the limit. Nothing was written, and the "
+        "rest of it was not read. A week file is normally a few kilobytes — this is probably not "
+        "a week file."
+    )
+
+
+def test_cross_site_login():
+    """The refusal for a sign-in another site's page submitted.
+
+    It says no password was checked, because that is the fact that matters to somebody who did not
+    do it: nothing about their account was tried. And it names the way through — this server's own
+    sign-in page — because the person reading it is usually a colleague whose browser did something
+    they never asked it to.
+    """
+    err = errors.cross_site_login()
+    assert (err.code, err.http_status) == ("cross_site_login", 403)
+    assert err.text == (
+        "That sign-in came from another site, so it was refused and no password was checked. Open "
+        "this server's own sign-in page and type your name and password there."
+    )
+
+
+def test_internal_error():
+    """The one refusal that cannot say what to do next, because nobody knows yet what happened.
+
+    It says the two things that are known instead. What it must never carry is the exception's own
+    text: the failures that reach it are OSError and sqlite3.Error, both of which quote absolute
+    paths, and on the MCP surface that text used to go straight to any token holder.
+    """
+    err = errors.internal_error()
+    assert (err.code, err.http_status) == ("internal_error", 500)
+    assert err.text == (
+        "Something in this server failed in a way it does not have a sentence for. Nothing was "
+        "written. The detail is in the server's log; ask whoever runs it."
+    )
+    assert "/" not in err.text, "a path must never reach this sentence"
 
 
 def test_every_factory_names_its_own_code_and_carries_its_own_status():

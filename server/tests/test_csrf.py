@@ -17,8 +17,10 @@ import re
 import sqlite3
 
 from fastapi.testclient import TestClient
+from starlette.routing import Route
 
 from server import auth, errors, services, weekfs
+from server.routes import web as webroutes
 
 from .conftest import WEDNESDAY_W32, WHO, shown, sign_in_web, signed_in
 
@@ -47,6 +49,43 @@ def api_writes(app) -> list[tuple[str, str]]:
                 calls.append((method.upper(), url))
     return sorted(calls)
 
+
+def web_writes(app) -> list[tuple[str, dict]]:
+    """Every POST one of OUR PAGES makes, read off the application rather than typed out here.
+
+    The web router is `include_in_schema=False`, so it is not in the OpenAPI document the helper
+    above reads — which is why this one walks the routes instead. It has to be read off the app for
+    the same reason: a page write added later must be covered by this file the day it appears, and
+    a hand-written list is a list somebody forgets. This test used to name four of them by hand
+    while its docstring said "every POST the pages themselves make".
+
+    `/login` is the one exclusion and it is deliberate: there is no session yet, so there is no
+    token to carry. What guards it is the `Origin` check — see `_refuse_cross_site` in web.py and
+    the tests beside it in test_web_auth.py.
+    """
+    out = []
+    for route in walk(app.routes):
+        if not isinstance(route, Route) or "POST" not in (route.methods or set()):
+            continue
+        if getattr(route.endpoint, "__module__", "") != webroutes.__name__:
+            continue
+        if route.path == "/login":
+            continue
+        url = (route.path.replace("{who}", WHO).replace("{iso}", W32)
+                         .replace("{token_id}", "1"))
+        out.append(url)
+    return [(url, {}) for url in sorted(set(out))]
+
+
+def walk(routes):
+    """Every leaf route, descending into the routers an app includes."""
+    for route in routes:
+        holder = getattr(route, "original_router", None) or route
+        nested = getattr(holder, "routes", None)
+        if nested:
+            yield from walk(nested)
+        else:
+            yield route
 
 # `web` — nora with a session cookie and no bearer header — is the conftest fixture.
 
@@ -169,13 +208,16 @@ def test_a_get_is_never_refused_for_a_missing_token(web: TestClient):
 
 
 def test_the_web_forms_are_closed_too(web: TestClient):
-    """Not only /api. Every POST the pages themselves make carries the token."""
-    for url, body in (
-        ("/logout", {}),
-        ("/start-week", {}),
-        ("/me/tokens", {"name": "x"}),
-        ("/me/tokens/1/revoke", {}),
-    ):
+    """Not only /api. EVERY POST the pages themselves make carries the token — enumerated.
+
+    A manager's writes are in here as well as a reporter's. `web` is a reporter, so several of
+    these would be refused for the wrong reason if the token check were not first; that it always
+    answers `csrf_missing` and never `not_a_manager` is itself the assertion that the CSRF
+    dependency runs before the handler does anything.
+    """
+    calls = web_writes(web.app)
+    assert len(calls) >= 10, f"only {len(calls)} page writes found; the walk is not finding them"
+    for url, body in calls:
         response = web.post(url, data=body)
         assert response.status_code == 403, url
         assert response.json() == {"error": "csrf_missing", "message": CSRF_TEXT}, url

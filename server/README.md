@@ -149,7 +149,20 @@ cache/  tmp/  backups/          derived state, all of it rebuildable
 .gitignore  .git  .lock
 ```
 
-Three things it does that are worth knowing before they surprise you:
+Four things it does that are worth knowing before they surprise you:
+
+- **Everything in it is made private to the user the server runs as, on every start.** Directories
+  `700`, files `600`, and the modes are *set* rather than widened — a directory restored from a
+  backup with somebody else's umask on it is closed again on the next start. This is not the same
+  question as the plain-HTTP one: that is about who can reach the port, this is about who else has
+  a shell on the machine. The database holds scrypt password records, every live session id and
+  the CSRF token beside it, and **a session id is a bearer credential** — read it and you are that
+  person until it expires. The owner's execute bit is kept, so a git hook you installed still runs.
+
+  The consequence to plan for: **a second account cannot read this directory**, so a backup agent
+  that used to `tar` it will stop working. Copy `backups/` out as the server's own user instead
+  (see [Backups](#backups)), which is the supported path and is what the timer already does.
+
 
 - **It is a git repository, and the commits are the audit trail.** The server commits as
   `weekly-server <server@weekly.local>`; once people are writing weeks, the *author* of each
@@ -206,15 +219,30 @@ server/.venv/bin/python -m server.cli --config /etc/weekly-report.toml init-admi
 | --- | --- |
 | `init-admin <username>` | the **first** account, a manager. Refuses if any account exists. |
 | `add-user <username> [--role manager\|reporter]` | another account; `reporter` by default |
-| `deactivate <username>` / `reactivate <username>` | stop or restore signing in. Never deletes anything, and never the last active manager. |
+| `deactivate <username>` / `reactivate <username>` | stop or restore signing in. **Deactivating also revokes every API token that account holds, permanently** — see below. Never deletes anything, and never the last active manager. |
 | `reset-password <username>` | a new password, and every session that account had open is closed |
 | `mint-token <username> <name>` | an API token, printed **once**. The name is how you tell two apart. |
 | `import-weeks --user U --from DIR` | copy an existing folder of week files in, byte for byte |
 | `backup` | a git bundle of the history and a copy of the database, into `backups/`. See [Backups](#backups). |
 
-All of them take `--display-name` or `--password` where it makes sense. Leave `--password` off and
-you are asked for it twice, invisibly; pass it and it is in your shell history and in the machine's
-process list, which is your call to make.
+All of them take `--display-name` where it makes sense, and the three that set a password take it
+three ways. Leave the flags off and you are asked for it twice, invisibly. In a script use
+**`--password-stdin`**, which reads the first line of standard input:
+
+```sh
+printf '%s\n' "$PASSWORD" | server/.venv/bin/python -m server.cli init-admin anna --password-stdin
+```
+
+`--password` still exists and you should not use it. An argument is **public**: every account on
+the machine can read `/proc/<pid>/cmdline` while the process runs, `ps` prints it, your shell
+writes it to a history file, and `docker inspect` keeps it for the life of a container.
+
+**Deactivating revokes tokens, and reactivating does not give them back.** That is what makes
+"deactivate" a complete answer to *this person's credentials are out there*: sessions end, and
+every token is revoked with a date on it. Previously a token was only gated while the account was
+off, so turning the account back on months later re-armed it — including the leaked one that was
+the reason for turning it off. Somebody returning from leave mints a new token on their own
+`/me/tokens` page; it takes ten seconds. The audit row counts how many were revoked.
 
 `mint-token` is the operator's way in; once somebody can sign in, their own **`/me/tokens`** page
 mints and revokes their tokens without a terminal. Nobody mints a token for anybody else, there or
@@ -591,12 +619,20 @@ standard-library file that runs on any `/usr/bin/python3` with no venv and no in
 ```toml
 [mcp_servers.weekly-report]
 command = "/usr/bin/python3"
-args = ["/opt/weekly-report/server/bridge/wr_mcp_bridge.py",
-        "http://weekly.lan:8383/mcp", "--token", "wr_..."]
+args = ["/opt/weekly-report/server/bridge/wr_mcp_bridge.py", "http://weekly.lan:8383/mcp"]
+env = { WR_MCP_TOKEN = "wr_..." }
 ```
 
-`wr_mcp_bridge.py --help` documents the rest. It ignores `$http_proxy` on purpose: a laptop
-configured for a corporate proxy would otherwise send a LAN request out through it.
+**The token goes in the environment, or in a file named by `WR_MCP_TOKEN_FILE` / `--token-file`,
+and not on the command line.** An argument is visible to every account on that machine for as long
+as the bridge runs — `ps`, `/proc/<pid>/cmdline` — and an MCP token *is* the account it belongs to.
+`--token` still works and prints a warning, so an agent configured before this changed keeps
+running until somebody moves it.
+
+`wr_mcp_bridge.py --help` documents the rest. Two things it refuses on purpose: `$http_proxy`, so
+a laptop configured for a corporate proxy does not send a LAN request out through it, and
+**redirects** — following a `302` would hand your token to whatever host answered and then feed
+that host's replies to your agent as though they came from this server.
 
 If the agent reports **421 Invalid Host header**, the address it is using is not on
 [`allowed_hosts`](#configure) — that is the setting, not the token. A **401** is the token.
