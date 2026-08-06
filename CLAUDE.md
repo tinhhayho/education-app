@@ -69,6 +69,8 @@ The runtime data directory lives OUTSIDE this repo. It holds `weeks/`, a checksu
 python -m server --config <toml>              # run it (or WEEKLY_* env vars)
 server/.venv/bin/pytest server/tests          # the tests
 python -m server.cli ...                      # admin operations
+server/deploy/deploy-docker.sh --admin <name> # the same server in Docker; the image build
+                                              #   runs the whole suite (root Dockerfile)
 ```
 
 All three of those run today, and so does everything the extension was planned to be: the

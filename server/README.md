@@ -700,6 +700,36 @@ Logs, including that startup line and every configuration refusal:
 journalctl -u weekly-report.service -f
 ```
 
+## Or run it in Docker
+
+The other way to the same server: one image, one bind-mounted data directory, one script. Use
+this **or** the systemd unit, never both on one machine — the data directory is flock-guarded,
+so the second server refuses to start, on purpose.
+
+```sh
+server/deploy/deploy-docker.sh --admin boss
+```
+
+That builds the image — **running the whole test suite inside the build first**, so an image
+whose tests fail is an image that never existed (`--skip-tests` to skip) — creates the data
+directory, starts the container, waits for `/healthz`, makes the first manager account and
+prints its password once. Run it again after a `git pull` and it does the same steps over: the
+container is replaced, the data directory is not touched. `--help` lists the knobs (port,
+timezone, data directory, base URL, extra `/mcp` Host names).
+
+What the image is, in the terms the rest of this runbook already uses:
+
+| | |
+|---|---|
+| data directory | mounted at `/data` — weeks/, the synced `week.py`, `db/`, the git history. **The container is disposable; this directory is everything.** |
+| user | the container runs as *your* uid (the script passes `--user`), so `weeks/` and `git -C <dir> log` read plainly on the host |
+| port | the server listens on 8383 in the container; the script maps `--port` onto it |
+| config | the same `WEEKLY_*` variables, passed as `-e`; same fail-fast refusals, visible in `docker logs` |
+| health | the image carries a `HEALTHCHECK` on `/healthz`, so `docker ps` says healthy/unhealthy on its own |
+| CLI | every admin command works through exec: `docker exec -it weekly-report python -m server.cli add-user <name>` |
+| backups | `docker exec weekly-report python -m server.cli backup`, then copy `<data-dir>/backups/` off the machine — the [restore drill](#backups) is unchanged, it only ever needed the data directory |
+| TLS | none, exactly like bare metal: plain HTTP on a trusted LAN is the stated design. If it must leave the LAN, put a TLS-terminating reverse proxy in front and set `--base-url` (and `--allowed-hosts` for `/mcp`) to the proxy's address |
+
 ## Backups
 
 One command, two files, and neither of them needs the server stopped:

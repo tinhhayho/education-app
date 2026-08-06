@@ -1,0 +1,16 @@
+# What never enters the build context.
+#
+# weeks/ is NOT here: the repo's four example weeks are the test suite's fixtures, and the test
+# stage copies them in. The runtime stage copies only week.py and server/, so no week file ships
+# in the image that deploys — a deployed server reads its own data directory, mounted at runtime.
+.git
+.gitignore
+.claude
+.pytest_cache
+__pycache__
+**/__pycache__
+*.pyc
+server/.venv
+server/config.toml
+*-weekly.html
+prompts/

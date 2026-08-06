@@ -874,11 +874,29 @@ def test_a_data_directory_that_cannot_be_written_is_one_line(scratch):
 
 
 def test_the_repository_is_never_the_target(ready):
-    """Every commit this makes is in the DATA directory. The repository stays untouched."""
+    """Every commit this makes is in the DATA directory. The repository stays untouched.
+
+    Asserted on the bytes themselves — every file under the repository's `weeks/` and `week.py`,
+    hashed before and after — so the claim holds in a checkout and inside a built image alike,
+    where there is no `.git` to ask. Where there IS one, git is asked as well: `status` also sees
+    a file appearing somewhere a hash walk was not looking.
+    """
+    def tree(root: Path) -> dict[str, str]:
+        state = {
+            str(p.relative_to(root)): weekfs.sha256_bytes(p.read_bytes())
+            for p in sorted((root / "weeks").rglob("*")) if p.is_file()
+        }
+        state["week.py"] = weekfs.sha256_bytes((root / "week.py").read_bytes())
+        return state
+
+    before = tree(REPO_ROOT)
     run(ready, "import-weeks", "--user", "nora", "--from", str(REPO_WEEKS))
     assert (ready / ".git").is_dir()
-    dirty = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--", "weeks", "week.py"],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    assert dirty == "", f"the CLI touched the repository:\n{dirty}"
+    assert tree(REPO_ROOT) == before, "the CLI touched the repository"
+
+    if (REPO_ROOT / ".git").is_dir():
+        dirty = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--", "weeks", "week.py"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        assert dirty == "", f"the CLI touched the repository:\n{dirty}"
