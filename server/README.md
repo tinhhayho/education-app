@@ -18,6 +18,18 @@ dependencies and no server. Nothing here is required to use it.
 
 ## Install
 
+**Two ways, and you pick one.** Both give you the same server; they differ only in where it lives.
+
+| | Script | What you end up with |
+| --- | --- | --- |
+| **On the machine** | `server/deploy/setup.sh` | a Python virtualenv under `server/.venv`, a config file, and a data directory. No Docker anywhere. |
+| **In Docker** | `server/deploy/deploy-docker.sh --admin <name>` | an image built here (the whole test suite runs inside the build), a container, and your data directory bind-mounted into it. |
+
+Run one or the other, never both on one machine: the data directory is flock-guarded, so whichever
+server starts second refuses to start. Each script says which of the two it is when you run it.
+
+### On the machine
+
 **The short way**, on a machine that has just cloned this repository:
 
 ```sh

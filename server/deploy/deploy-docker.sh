@@ -103,6 +103,16 @@ fi
 
 # --- build, tests first ---------------------------------------------------------------------------
 
+cat <<'BANNER'
+weekly-report deploy — installing IN DOCKER (an image built here, a container, and your data
+directory bind-mounted into it). Nothing is installed onto this machine outside Docker.
+
+  To install directly on this machine instead, stop here and run:  server/deploy/setup.sh
+
+Use one or the other, not both: the data directory is flock-guarded, so whichever server starts
+second refuses to start.
+BANNER
+
 if [ "$RUN_TESTS" -eq 1 ]; then
     echo "building with the test suite (once per code change; --skip-tests to skip) ..."
     docker build --target test -t "$IMAGE-test" "$REPO" || die "the test suite failed inside the build — that image does not deploy"

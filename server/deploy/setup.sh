@@ -93,6 +93,19 @@ cd "$REPO"
 command -v git >/dev/null 2>&1 \
     || die "git is not installed. The data directory's history is this system's audit trail, so the server does not run without it."
 
+# Said out loud, at the top, because the two scripts in this directory install the same server two
+# completely different ways and the output of this one never mentions the other. Somebody who ran
+# this expecting an image to be built watches it make a virtualenv and has no idea why.
+cat <<'BANNER'
+weekly-report setup — installing DIRECTLY ON THIS MACHINE (a Python virtualenv, a config file,
+and the first manager account). No Docker is involved and nothing is built into an image.
+
+  For Docker instead, stop here and run:  server/deploy/deploy-docker.sh --admin <name>
+
+Use one or the other, not both on one machine: the data directory is flock-guarded, so whichever
+server starts second refuses to start.
+BANNER
+
 # --- 1. the virtual environment ------------------------------------------------------------------
 
 VENV="$REPO/server/.venv"
