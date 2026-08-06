@@ -920,6 +920,20 @@ def test_a_data_directory_that_cannot_be_written_is_one_line(scratch):
     assert "not writable by this user" in line
 
 
+def _status() -> str:
+    """`git status --porcelain` for the paths this test is about, or "" outside a checkout.
+
+    Outside one — in a built image, say — there is no `.git` to ask, which is why the hash walk
+    above is the primary assertion and this is the second one.
+    """
+    if not (REPO_ROOT / ".git").is_dir():
+        return ""
+    return subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--",
+         str(REPO_WEEKS.relative_to(REPO_ROOT)), "week.py"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
 def test_the_repository_is_never_the_target(ready):
     """Every commit this makes is in the DATA directory. The repository stays untouched.
 
@@ -928,25 +942,24 @@ def test_the_repository_is_never_the_target(ready):
     where there is no `.git` to ask. Where there IS one, git is asked as well: `status` also sees
     a file appearing somewhere a hash walk was not looking.
     """
-    def tree(root: Path) -> dict[str, str]:
+    def tree() -> dict[str, str]:
         state = {
-            str(p.relative_to(root)): weekfs.sha256_bytes(p.read_bytes())
-            for p in sorted((root / "weeks").rglob("*")) if p.is_file()
+            str(p.relative_to(REPO_ROOT)): weekfs.sha256_bytes(p.read_bytes())
+            for p in sorted(REPO_WEEKS.rglob("*")) if p.is_file()
         }
-        state["week.py"] = weekfs.sha256_bytes((root / "week.py").read_bytes())
+        state["week.py"] = weekfs.sha256_bytes((REPO_ROOT / "week.py").read_bytes())
         return state
 
-    before = tree(REPO_ROOT)
+    before, was_dirty = tree(), _status()
     run(ready, "import-weeks", "--user", "nora", "--from", str(REPO_WEEKS))
     assert (ready / ".git").is_dir()
-    assert tree(REPO_ROOT) == before, "the CLI touched the repository"
+    assert tree() == before, "the CLI touched the repository"
 
     if (REPO_ROOT / ".git").is_dir():
-        dirty = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--", "weeks", "week.py"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-        assert dirty == "", f"the CLI touched the repository:\n{dirty}"
+        # Compared BEFORE against AFTER rather than against empty. `git status` also reports
+        # whatever the person running the suite is in the middle of, and a test that demanded a
+        # clean tree would fail for a reason that has nothing to do with what it is asking.
+        assert _status() == was_dirty, "the CLI touched the repository"
 
 
 def test_import_refuses_a_symlink_rather_than_following_it(scratch, tmp_path):

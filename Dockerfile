@@ -44,11 +44,6 @@ RUN apt-get update \
 
 RUN pip install --no-cache-dir -r server/requirements-dev.txt
 
-# The repo's four example weeks are the suite's fixtures. They exist in THIS stage only — the
-# runtime stage copies week.py and server/ and nothing else, so no week file ships in the image
-# that deploys.
-COPY weeks/ weeks/
-
 # As a user, not as root: the suite proves refusals (an unwritable data directory must stop the
 # server), and root is the one caller Linux never refuses.
 RUN useradd --create-home tester

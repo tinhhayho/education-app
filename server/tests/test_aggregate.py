@@ -6,7 +6,7 @@ A page that grouped by the slug would merge two people's domains on the strength
 rule and look exactly like a page that had not — which is the failure nobody would ever notice.
 So two spellings are two groups, the collision is REPORTED, and nothing here merges anything.
 
-The rest is the standard ugly set from CLAUDE.md, asked of this page rather than of week.py: a week
+The rest is the standard ugly set from AGENTS.md, asked of this page rather than of week.py: a week
 nobody filled in, a field written `Status:`, a file with a BOM and CRLF, a bullet list inside `did`,
 two identical weeks, a file that will not decode, two files claiming one week, a task that vanished,
 a duplicate id, a task with no id, a missing week in the middle of a history, `2026-W53` against

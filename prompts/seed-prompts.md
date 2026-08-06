@@ -216,7 +216,7 @@ what remains unverified.
 Finally write three documents. README.md: what the tool is, the commands, how to fill the form, the
 three answers, and what each tab shows. AGENTS.md: instructions for an AI operating the folder, the
 laws, the exact commands, a playbook for Friday afternoon, and a list of things never to do, whose
-first entry is that did and effort are never carried forward. CLAUDE.md: two things only, that
+first entry is that did and effort are never carried forward. AGENTS.md: two things only, that
 week.py stays one file, and that you verify by running the ugly cases.
 ```
 

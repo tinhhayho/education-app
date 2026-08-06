@@ -140,7 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="create an API token for an account and print it ONCE",
     )
     p.add_argument("username")
-    p.add_argument("name", help="what this token is for, e.g. laptop, ci, claude")
+    p.add_argument("name", help="what this token is for, e.g. laptop, ci, the assistant")
     p.set_defaults(func=cmd_mint_token)
 
     p = sub.add_parser(

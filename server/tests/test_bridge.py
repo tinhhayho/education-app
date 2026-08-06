@@ -114,7 +114,7 @@ def test_help_says_where_a_token_comes_from_and_how_to_configure_both_clients():
     said = proc.stdout
     assert "/me/tokens" in said
     assert "STATELESS" in said and "no GET listening stream" in said
-    assert "claude mcp add --transport http" in said
+    assert "Authorization: Bearer" in said
     assert "[mcp_servers.weekly-report]" in said
 
 

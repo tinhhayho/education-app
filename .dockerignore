@@ -1,8 +1,8 @@
 # What never enters the build context.
 #
-# weeks/ is NOT here: the repo's four example weeks are the test suite's fixtures, and the test
-# stage copies them in. The runtime stage copies only week.py and server/, so no week file ships
-# in the image that deploys — a deployed server reads its own data directory, mounted at runtime.
+# The example weeks the suite runs on live under server/tests/fixtures/ and travel with server/,
+# which is the only reason the test stage has anything to read. Nothing in this repository is
+# somebody's record: a deployed server reads its own data directory, mounted at runtime.
 .git
 .gitignore
 .claude

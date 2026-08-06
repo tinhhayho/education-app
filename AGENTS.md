@@ -1,6 +1,13 @@
 # Instructions for an AI working in this folder
 
-Read this before touching anything. It is short on purpose.
+**This is the only instruction file here.** Whatever assistant you are, whatever filename your
+tooling would normally look for, this is the one — there is no second file with a softer version of
+any of it.
+
+Read it before touching anything. The first half is for driving the tool: filling in a week,
+reading a report, answering questions about somebody's record. The
+[second half](#changing-the-tool-itself) is for changing the tool, and you only need it if that is
+what you were asked to do.
 
 ## What this folder is
 
@@ -154,3 +161,118 @@ dependency, a build step, or a config file" is about `week.py` and this folder, 
 as they are; the server's dependencies and its config file live under `server/` and in its own
 data directory. "Edit, rename or delete anything already in `weeks/`" admits the one audited
 reopen named above, by the week's owner, and nothing else.
+
+## Changing the tool itself
+
+Everything above is about USING this folder. This part is about editing it, and it is the only
+part that assumes you have been asked to.
+
+### Layout
+
+- `week.py` — the whole tool. Standard-library Python, no dependencies, no network.
+- `weeks/` — the input: one Markdown file per week, `<who>-<ISO week>.md`. Never edit, rename or
+  delete anything in it (law 7). It does not exist in a fresh checkout; `--new-week` creates it.
+- `<who>-weekly.html` — the output, rebuilt from scratch on every run and gitignored
+  (`*-weekly.html`). It stays in the repo root because `week.py` writes it there and `week.py` is
+  not to be modified for layout reasons.
+- `prompts/` — the prompts that specify this tool for a code-generation model (`seed-prompts.md`
+  is the spec as nineteen prompts, `one-shot-prompt.md` as a single paste, `one-shot-ui-prompt.md`
+  the look alone). They are documentation of intent, not configuration; the tool reads nothing
+  from them.
+- `server/` — the team server. Its own README is the operator's side of it.
+- `server/tests/fixtures/weeks/` — four example weeks the test suite runs on. They are fixtures,
+  not anybody's record, and they are written to exercise the ugly cases.
+
+### The shape of `week.py`
+
+One file, ~1800 lines, ordered as a pipeline; the section banners (`# ── ... ──`) mark the stages:
+
+1. **Vocabulary and grammar constants** (top of file) — the closed status set, the field names,
+   the manual (`>` lines) printed on a new form, and the sample week. Spelled out here rather than
+   read from anywhere, so the tool can describe its own form.
+2. **`parse_week`** — reads one Markdown file into a `Week` of `Task`s and `Ask`s (the question
+   ledger). Four line shapes only: `#` title, `## domain`, `### [id] task`, `- key: value` with
+   two-space-indented continuations. Anything it cannot read is carried as an `Item` (a reported
+   finding), never repaired.
+3. **`discover`** — finds `weeks/<who>-*.md`, keyed by the ISO week in the FILENAME (a title that
+   disagrees is reported and the filename wins).
+4. **`diff_pair` / `_ask_changes`** — the heart: every difference between two consecutive weeks
+   as a `Change` sentence. Task identity is the `[T7]` id and nothing else — no title-similarity
+   matching. Missing weeks between two files are named, not skipped.
+5. **Renderer** (bottom half) — writes the six-tab self-contained HTML page plus the plain-text
+   block. Deterministic: no "now", no randomness; ages count calendar weeks from the ISO dates.
+
+`week.py` is one file **on purpose, and it stays one file**. Do not split it into a package, do
+not add a config file, do not factor the grammar out. It has to keep working when it is the only
+thing somebody copied onto another machine, which is the whole reason this folder exists in the
+form it does.
+
+### Laws of the server extension
+
+`server/` is a FastAPI + MCP extension that serves this folder's format to a team. It has its own
+venv (`server/.venv`, created with `uv`) and its own pinned requirements. Law 9 covers `week.py`,
+not the server — see [When this folder is served](#when-this-folder-is-served).
+
+The runtime data directory lives OUTSIDE this repo. It holds `weeks/`, a checksum-synced copy of
+`week.py`, a SQLite database, and a git repo whose commits are the audit trail.
+
+```
+python -m server --config <toml>              # run it (or WEEKLY_* env vars)
+server/.venv/bin/pytest server/tests          # the tests
+python -m server.cli ...                      # admin operations
+server/deploy/deploy-docker.sh --admin <name> # the same server in Docker; the image build
+                                              #   runs the whole suite (root Dockerfile)
+```
+
+None of the following can be re-derived by reading the code quickly, and each one is a bug the
+first time it is broken.
+
+1. **The server imports the DATA-DIR copy of `week.py`**, not the one in this repo. `week.py`
+   resolves `ROOT` against its own file location and not the working directory, so the copy is
+   what anchors the paths at the data directory.
+2. **`--new-week` runs as a subprocess in a staged snapshot** holding only the weeks OLDER than the
+   target week. A backfill must never carry a future board backwards.
+3. **`build_html` rebinds the module global `WEEK_AT`.** Every in-process render therefore holds
+   one `RENDER_LOCK`.
+4. **The write sequence is atomic-write, then git commit, then audit, then cache rewarm.** A write
+   that did not commit is rolled back.
+5. **One process (`workers=1`), holding an `flock` on the data directory.**
+6. **The determinism self-check applies to server renders too** — render twice, `cmp`.
+7. **The page in a browser is week.py's bytes, framed.** `/report/{who}` serves the render
+   untouched and the UI puts a toolbar OUTSIDE an iframe around it. Injecting chrome into
+   `build_html` output is law 8 broken from the other side.
+8. **A write arriving on the session cookie carries that session's CSRF token; a bearer write
+   never does.** One dependency (`auth.require_csrf`), on every state-changing route, API and page
+   alike. The cookie is ambient authority and the `Authorization` header is not.
+9. **The data directory is private to the user the server runs as** — directories `700`, files
+   `600`, set on every start. It holds password records, live session ids and the CSRF token
+   beside each one, and a session id read out of it IS that person. This is a different question
+   from the deliberate plain HTTP, which is about who can reach the port.
+10. **A secret never travels as a command-line argument.** Passwords and MCP tokens go by stdin,
+    environment or file: `/proc/<pid>/cmdline` is readable by every account on the machine.
+
+### Verify by running, including the ugly cases
+
+Not by reasoning about them. The standard set: a week file nobody filled in, a field written
+`Status:` or `- next :`, a file an editor re-saved with a BOM and CRLF, a bullet list inside
+`did`, two identical weeks in a row, a file that will not decode, two files claiming the same
+week, a task that vanished without an outcome, a duplicate id, a task with no id, a week nobody
+reported at all in the middle of a history, `2026-W53` against `2025-W53`, and the same render
+under a different locale and timezone.
+
+Never fix a finding by weakening what you expected — check whether the tool or the expectation is
+wrong, and if it is the expectation, make it stricter, not looser. Anything you have not run, do
+not call done.
+
+There is no build and no lint step. For `week.py` the verification is running it against the list
+above; for the server it is `server/.venv/bin/pytest server/tests`. The determinism self-check
+applies to every change: run the render twice and `cmp` the two files.
+
+### Bounding an experiment
+
+If you are asked to measure what a pathological input costs — a huge file, a flood of requests,
+a concurrency limit — bound it before you run it. `ulimit -v` and `timeout` on the command, a
+stated maximum size in megabytes rather than "enormous", a capped iteration count. This runs on
+somebody's own machine, and an unbounded stress test is indistinguishable from the attack it is
+testing for. Reason about the complexity and measure one small point; reproducing the worst case
+is never required.

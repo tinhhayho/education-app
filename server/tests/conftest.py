@@ -36,7 +36,12 @@ from server.config import Config
 
 # server/tests/conftest.py -> the repository this server was installed next to.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REPO_WEEKS = REPO_ROOT / "weeks"
+# The four example weeks this suite is built on. They live under `server/tests/fixtures/` and not
+# at the top of the repository, because that is what they are: fixtures. A folder of somebody's
+# weekly reports sitting in the root of a public repository reads as a person's record, and this
+# one is a worked example written to exercise the ugly cases — a gap, a task with no id, a task
+# that left without an outcome.
+REPO_WEEKS = Path(__file__).resolve().parent / "fixtures" / "weeks"
 REPO_WEEKPY = REPO_ROOT / "week.py"
 
 # Not UTC: a render must not depend on the machine's zone, and the tests run in one that is not

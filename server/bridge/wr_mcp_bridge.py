@@ -44,12 +44,10 @@ The server is STATELESS: every message is its own POST, there is no session to k
 there is no GET listening stream — so this bridge never opens one. Nothing is delivered to the
 client that the client did not ask for.
 
-Claude Code can talk to the server directly and does not need this file:
+An agent that speaks streamable HTTP does not need this file at all — point it straight at the
+/mcp endpoint with an `Authorization: Bearer wr_...` header.
 
-  claude mcp add --transport http weekly-report http://weekly.lan:8383/mcp \\
-      --header "Authorization: Bearer wr_..."
-
-Codex speaks stdio, and this is what it wants in ~/.codex/config.toml:
+An agent that speaks only stdio needs this. A config for one usually looks like:
 
   [mcp_servers.weekly-report]
   command = "/usr/bin/python3"

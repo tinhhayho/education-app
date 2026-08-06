@@ -598,21 +598,21 @@ open and no session to keep alive.
 On your own `/me/tokens` page, or at a terminal:
 
 ```sh
-server/.venv/bin/python -m server.cli mint-token nora claude
+server/.venv/bin/python -m server.cli mint-token nora assistant
 ```
 
 It is shown **once**. If you lose it, revoke it and make another.
 
 ### 2. Point the agent at it
 
-**Claude Code** speaks HTTP and needs nothing else:
+**An agent that speaks streamable HTTP** needs nothing else — the endpoint and a header:
 
 ```sh
-claude mcp add --transport http weekly-report http://weekly.lan:8383/mcp \
-    --header "Authorization: Bearer wr_..."
+http://weekly.lan:8383/mcp
+Authorization: Bearer wr_...
 ```
 
-**Codex** speaks stdio, so it goes through the bridge in `server/bridge/wr_mcp_bridge.py` — one
+**An agent that speaks only stdio** goes through the bridge in `server/bridge/wr_mcp_bridge.py` — one
 standard-library file that runs on any `/usr/bin/python3` with no venv and no install. In
 `~/.codex/config.toml`:
 
